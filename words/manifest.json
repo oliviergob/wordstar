@@ -1,11 +1,88 @@
 {
   "packs": [
-    { "id": "food",      "name": "Food & Drinks", "icon": "🍽️", "path": "words/by-category/food.yaml",      "type": "category" },
-    { "id": "animals",   "name": "Animals",        "icon": "🐾", "path": "words/by-category/animals.yaml",   "type": "category" },
-    { "id": "transport", "name": "Transport",      "icon": "🚌", "path": "words/by-category/transport.yaml", "type": "category" },
-    { "id": "nature",    "name": "Nature",         "icon": "🌿", "path": "words/by-category/nature.yaml",    "type": "category" },
-    { "id": "objects",   "name": "Objects",        "icon": "📦", "path": "words/by-category/objects.yaml",   "type": "category" },
-    { "id": "cn-p1",     "name": "Grade 1 (CN)",   "icon": "📚", "path": "words/by-grade/cn-primary-1.yaml", "type": "grade" },
-    { "id": "cn-p2",     "name": "Grade 2 (CN)",   "icon": "📚", "path": "words/by-grade/cn-primary-2.yaml", "type": "grade" }
+    {
+      "id": "year-4-week-1",
+      "name": "Week 1 - Words with /aw/ spelt with augh and au",
+      "icon": "📚",
+      "path": "words/year-4/week-1.yaml",
+      "type": "year-4"
+    },
+    {
+      "id": "year-4-week-2",
+      "name": "Week 2 - Adding the prefix in-",
+      "icon": "📚",
+      "path": "words/year-4/week-2.yaml",
+      "type": "year-4"
+    },
+    {
+      "id": "year-4-week-3",
+      "name": "Week 3 - Adding the prefix im-",
+      "icon": "📚",
+      "path": "words/year-4/week-3.yaml",
+      "type": "year-4"
+    },
+    {
+      "id": "year-4-week-4",
+      "name": "Week 4 - Adding the prefixes il- and ir-",
+      "icon": "📚",
+      "path": "words/year-4/week-4.yaml",
+      "type": "year-4"
+    },
+    {
+      "id": "year-4-week-5",
+      "name": "Week 5 - Homophones and near homophones",
+      "icon": "📚",
+      "path": "words/year-4/week-5.yaml",
+      "type": "year-4"
+    },
+    {
+      "id": "year-4-week-6",
+      "name": "Week 6 - Words with /zhun/ endings spelt with -sion",
+      "icon": "📚",
+      "path": "words/year-4/week-6.yaml",
+      "type": "year-4"
+    },
+    {
+      "id": "year-6-term-1b-week-1",
+      "name": "Week 1 - Words ending in -able",
+      "icon": "📚",
+      "path": "words/year-6/week-1.yaml",
+      "type": "year-6"
+    },
+    {
+      "id": "year-6-term-1b-week-2",
+      "name": "Week 2 - Words ending in -able",
+      "icon": "📚",
+      "path": "words/year-6/week-2.yaml",
+      "type": "year-6"
+    },
+    {
+      "id": "year-6-term-1b-week-3",
+      "name": "Week 3 - Words ending in -ably",
+      "icon": "📚",
+      "path": "words/year-6/week-3.yaml",
+      "type": "year-6"
+    },
+    {
+      "id": "year-6-term-1b-week-4",
+      "name": "Week 4 - Word families related in form and meaning",
+      "icon": "📚",
+      "path": "words/year-6/week-4.yaml",
+      "type": "year-6"
+    },
+    {
+      "id": "year-6-term-1b-week-5",
+      "name": "Week 5 - Word families related in form and meaning",
+      "icon": "📚",
+      "path": "words/year-6/week-5.yaml",
+      "type": "year-6"
+    },
+    {
+      "id": "year-6-term-1b-week-6",
+      "name": "Week 6 - Creating diminutives using prefixes micro- or mini-",
+      "icon": "📚",
+      "path": "words/year-6/week-6.yaml",
+      "type": "year-6"
+    }
   ]
 }

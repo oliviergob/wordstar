@@ -16,19 +16,47 @@ const WordLoader = (() => {
     const r = await fetch(path);
     if (!r.ok) throw new Error(`Cannot load ${path}`);
     const text = await r.text();
-    return jsyaml.load(text);
+    const raw = jsyaml.load(text);
+    // Resolve from the real pack path, including installations under a subdirectory.
+    const wordsRoot = new URL('words/', document.baseURI);
+    const packUrl = new URL(path, document.baseURI);
+    if (packUrl.href.startsWith(wordsRoot.href) && /\.ya?ml$/i.test(packUrl.pathname)) {
+      const relative = packUrl.href.slice(wordsRoot.href.length).replace(/\.ya?ml$/i, '');
+      const base = new URL(`audio/${relative}/`, wordsRoot);
+      try {
+        const response = await fetch(new URL('manifest.json', base));
+        if (response.ok) {
+          const manifest = await response.json();
+          raw._recordings = { base: base.href, assets: manifest.assets || {} };
+        }
+      } catch { /* Missing recordings leave this pack silent, without remote TTS. */ }
+    }
+    return raw;
   }
 
   /* ── Parse a raw pack object into word list ── */
   function parsePack(raw, packId) {
-    return (raw.words || []).map(w => {
+    return (raw.words || []).map((w, index) => {
       const word = w.word.toLowerCase();
+      const recording = kind => {
+        const expected = kind === 'word' ? w.word : w.sentence;
+        const match = Object.entries(raw._recordings?.assets || {}).find(([file, asset]) =>
+          /^[a-zA-Z0-9-]+\.(word|sentence)\.mp3$/.test(file) &&
+          asset.index === index && asset.word === w.word &&
+          asset.kind === kind && asset.text === expected
+        );
+        return match ? new URL(match[0], raw._recordings.base).href : null;
+      };
       return {
+        sentence:     w.sentence || '',
+        wordAudio:    recording('word'),
+        sentenceAudio: recording('sentence'),
         id:           `${packId}::${w.word}`,
         word,
         emoji:        w.emoji || '📝',
         imageFile:    w.image || null,
         imageSize:    w.image_size || raw.meta?.default_image_size || 200,
+        spellingCard: raw.meta?.spelling_card || null,
         difficulty:   w.difficulty || 1,
         translations: w.translations || {},
         tags:         w.tags || [],
@@ -87,12 +115,13 @@ const WordLoader = (() => {
 
   /* ── Resolve the image URL for a word ─────── */
   async function resolveImage(wordObj) {
+    if (wordObj.spellingCard) return null;
     const key = wordObj.id;
     if (imageCache[key] !== undefined) return imageCache[key];
 
-    /* 1. Contributor-specified image file — absolute paths (books/, http://, /) pass through */
+    /* 1. Contributor-specified image file — absolute URLs and root paths pass through */
     if (wordObj.imageFile) {
-      const isRooted = /^(https?:\/\/|\/|books\/)/.test(wordObj.imageFile);
+      const isRooted = /^(https?:\/\/|\/)/.test(wordObj.imageFile);
       const url = isRooted ? wordObj.imageFile : `words/images/${wordObj.imageFile}`;
       const ok = await _urlExists(url);
       if (ok) { imageCache[key] = url; return url; }

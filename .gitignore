@@ -3,3 +3,12 @@
 *.log
 .vscode/
 .idea/
+.venv/
+__pycache__/
+generated/
+.env
+.env.*
+!.env.example
+
+# Generated Polly audio and cache manifests
+/words/audio/

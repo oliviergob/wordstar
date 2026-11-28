@@ -1,0 +1,41 @@
+meta:
+  id: year-4-week-5
+  name: Week 5 - Homophones and near homophones
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Homophones'
+    pattern: ''
+    icon: pair
+
+words:
+  - word: medal
+    difficulty: 2
+    sentence: She won a medal in the school swimming race.
+  - word: meddle
+    difficulty: 2
+    sentence: Please do not meddle with my unfinished model.
+  - word: missed
+    difficulty: 2
+    sentence: I missed the bus but walked to school instead.
+  - word: mist
+    difficulty: 1
+    sentence: A soft mist covered the fields this morning.
+  - word: scene
+    difficulty: 2
+    sentence: We painted a peaceful scene with trees and flowers.
+  - word: seen
+    difficulty: 1
+    sentence: Have you seen my blue pencil case?
+  - word: board
+    difficulty: 2
+    sentence: We wrote our team names on the board.
+  - word: bored
+    difficulty: 2
+    sentence: I felt bored until we started a new game.
+  - word: which
+    difficulty: 2
+    sentence: Which book would you like to read next?
+  - word: witch
+    difficulty: 2
+    sentence: The friendly witch travelled on a purple broomstick.

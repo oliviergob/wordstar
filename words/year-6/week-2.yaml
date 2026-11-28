@@ -1,0 +1,41 @@
+meta:
+  id: year-6-term-1b-week-2
+  name: Week 2 - Words ending in -able
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Words ending in -able'
+    pattern: 'able$'
+    icon: spelling
+
+words:
+  - word: adorable
+    difficulty: 3
+    sentence: The adorable kitten curled up beside my schoolbag.
+  - word: valuable
+    difficulty: 3
+    sentence: This old photograph is valuable to our family.
+  - word: advisable
+    difficulty: 3
+    sentence: It is advisable to wear a helmet when cycling.
+  - word: believable
+    difficulty: 3
+    sentence: The actor made the talking tree seem believable.
+  - word: desirable
+    difficulty: 3
+    sentence: A shady spot is desirable for our summer picnic.
+  - word: excitable
+    difficulty: 3
+    sentence: Our excitable puppy bounced towards the garden gate.
+  - word: knowledgeable
+    difficulty: 3
+    sentence: The knowledgeable guide answered our questions about butterflies.
+  - word: likeable
+    difficulty: 3
+    sentence: The likeable hero shared his lunch with everyone.
+  - word: changeable
+    difficulty: 3
+    sentence: We packed raincoats for the changeable weather.
+  - word: noticeable
+    difficulty: 3
+    sentence: There was a noticeable difference between the two drawings.

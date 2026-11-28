@@ -1,126 +1,93 @@
-# 部署到 Cloudflare Pages 指南
+# Deploying WordDrop
 
-## 方法一：通过 GitHub 连接（推荐）
+WordDrop is a static site with no frontend build or runtime AWS dependency. Deploy
+HTML, CSS, JavaScript, YAML packs and generated MP3s together. Hosting must serve
+these files at their requested paths rather than returning `index.html` for
+missing MP3 or JSON files.
 
-这是最简单的方法，无需任何本地操作。
+## Prepare a publish directory
 
-### 步骤：
+First fill missing sentences and generate audio using the
+[Polly pipeline](pipelines/sentences/README.md). `words/audio/` is ignored by Git,
+so Git-based deployment alone does not contain the recordings. Include the MP3s
+and each pack's `manifest.json` in the published output.
 
-1. **打开 Cloudflare 控制面板**
-   - 访问 [dashboard.cloudflare.com](https://dashboard.cloudflare.com)
-   - 登录你的 Cloudflare 账户
+Use a fresh staging directory containing only public files. The following
+PowerShell example uses a unique directory under the ignored `generated/` tree:
 
-2. **创建 Pages 项目**
-   - 选择 **Pages** 
-   - 点击 **连接到 Git**
-   - 选择 **GitHub**
-   - 授权 Cloudflare 访问你的 GitHub 账户
-   - 选择 `hh-ricco/worddrop` 仓库
+```powershell
+$publishDir = Join-Path 'generated' ('site-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $publishDir | Out-Null
+$publicFiles = @('index.html', 'pwa-manifest.json', 'service-worker.js', 'css', 'js', 'words')
+foreach ($item in $publicFiles) {
+  Copy-Item -LiteralPath $item -Destination $publishDir -Recurse
+}
+if (Test-Path -LiteralPath 'assets') {
+  Copy-Item -LiteralPath 'assets' -Destination $publishDir -Recurse
+}
+python -m http.server 8000 --directory $publishDir
+```
 
-3. **配置构建设置**
-   - **项目名称**：`worddrop` （或任意名称）
-   - **生产分支**：`main`
-   - **构建命令**：留空
-   - **构建输出目录**：`.` （根目录）
-   - **根目录**：`.`
+Verify the staged site at <http://localhost:8000>, then stop the server before
+publishing. Do not upload `.env`, `.venv`, `.git`, pipeline scripts, tests or other
+private tooling directories. Do not publish the working directory wholesale:
+Git ignore rules do not control which files a direct upload includes.
 
-4. **保存并部署**
-   - 点击 **保存并部署**
-   - 等待部署完成（通常 1-2 分钟）
-   - 访问你的网站：`https://worddrop.pages.dev`
+## Cloudflare Pages
 
-### 自动部署
+For a direct upload with Node.js and Wrangler available:
 
-部署完成后，每当你向 `main` 分支推送更改时，Cloudflare Pages 会自动重新部署。
+```powershell
+npx wrangler login
+npx wrangler pages deploy $publishDir --project-name worddrop
+```
 
----
+Use your actual Pages project name. Follow Cloudflare's
+[Direct Upload guide](https://developers.cloudflare.com/pages/get-started/direct-upload/)
+for project creation and authentication. The public staging directory is the
+upload input; Polly credentials are not part of it.
 
-## 方法二：使用 Wrangler CLI（本地部署）
+### Existing GitHub workflow
 
-如果你想在本地完全控制部署过程。
+`.github/workflows/deploy.yml` currently deploys the repository root to the
+Cloudflare Pages project `worddrop` on pushes to `main`. It expects GitHub secrets
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
-### 前置条件
+That workflow does **not** generate or restore ignored audio, and does not use the
+staging process above. A clean checkout therefore deploys without recordings.
+Before relying on it for releases with audio, update it to restore recordings
+from an artifact store or generate them with protected AWS credentials, then
+publish a public-only staging directory. Workflow changes have not been made as
+part of this documentation review.
 
-1. **安装 Node.js 和 Wrangler**
-   ```bash
-   npm install -g @cloudflare/wrangler
-   ```
+The same limitation applies to Cloudflare's Git integration: the build output must
+include audio supplied outside Git. See Cloudflare's
+[CI deployment guide](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/).
 
-2. **获取 Cloudflare 凭证**
-   - 访问 [Cloudflare API 令牌页面](https://dash.cloudflare.com/profile/api-tokens)
-   - 创建一个具有 **Pages Deploy** 权限的 API Token
-   - 复制你的账户 ID（在 URL 中或控制面板中可见）
+## Verify a deployment
 
-### 部署步骤
+- Open a built-in pack and hear both the word and its example sentence.
+- Check a word MP3, sentence MP3 and `manifest.json` under `words/audio/` return
+  the actual file with HTTP 200, not an HTML fallback.
+- Test wrong-letter replay, miss review, playback speed, volume and mute.
+- Preserve the relative directory layout if hosting under a path such as `/worddrop/`.
+- Check the browser console for missing scripts, YAML, audio and CDN dependencies.
+- Do not put AWS credentials in client-side settings; audio playback needs none.
 
-1. **验证 Wrangler**
-   ```bash
-   wrangler login
-   ```
-   或设置环境变量：
-   ```bash
-   export CLOUDFLARE_API_TOKEN="your-api-token"
-   ```
+## PWA and offline limitations
 
-2. **部署项目**
-   ```bash
-   cd /Users/longhh/Desktop/paper\ clip
-   wrangler pages deploy . --project-name=worddrop
-   ```
+`pwa-manifest.json` is linked from the page and supplies installation metadata.
+It is not needed for ordinary web play, and it does not activate offline caching.
+The manifest currently references absent files `assets/icon-192.png` and
+`assets/icon-512.png`. `service-worker.js` exists but the page does not register it.
 
-3. **验证部署**
-   - 访问 `https://worddrop.pages.dev`
-   - 检查游戏是否正常运行
+Before advertising installation or offline play, provide the icons, register the
+worker over HTTPS (or localhost for development), and test a fresh browser profile.
+Ensure the shell, CDN dependencies, packs, audio manifests and MP3s are cached
+before going offline. The worker is designed to cache audio as it is requested;
+that does not make every unplayed recording available offline automatically.
+Increment its cache version when publishing changed cached assets. Old worker
+registrations can survive from earlier versions, so a previously used browser
+can behave differently from a fresh one.
 
----
-
-## 方法三：使用 GitHub Actions（自动 CI/CD）
-
-这个项目已经配置了 GitHub Actions 工作流。
-
-### 设置步骤
-
-1. **在 GitHub 仓库中添加 Secrets**
-   - 进入 **Settings** → **Secrets and variables** → **Actions**
-   - 添加两个 secret：
-     - `CLOUDFLARE_API_TOKEN`：你的 Cloudflare API Token
-     - `CLOUDFLARE_ACCOUNT_ID`：你的账户 ID
-
-2. **推送更改**
-   ```bash
-   git add .
-   git commit -m "添加 Cloudflare Pages 部署配置"
-   git push origin main
-   ```
-
-3. **自动部署**
-   - GitHub Actions 会自动运行
-   - 在 **Actions** 标签页中查看部署状态
-   - 成功后访问网站
-
----
-
-## 常见问题
-
-### Q: 我的域名是什么？
-A: Cloudflare Pages 会自动分配 `worddrop.pages.dev`。如果你想使用自己的域名，需要在 Cloudflare 中配置 DNS。
-
-### Q: 部署后游戏无法加载单词？
-A: 检查以下几点：
-- Service Worker 是否正常加载
-- YAML 文件的 CORS 设置是否正确
-- 浏览器控制台是否有错误信息
-
-### Q: 如何更新已部署的版本？
-A: 只需向 `main` 分支推送更改，Cloudflare Pages 会自动重新部署。
-
-### Q: 离线功能是否能在 Cloudflare Pages 上工作？
-A: 是的，Service Worker 会被正确缓存。第一次访问后，应用可以离线使用。
-
----
-
-## 相关链接
-
-- [Cloudflare Pages 文档](https://developers.cloudflare.com/pages/)
-- [Wrangler CLI 文档](https://developers.cloudflare.com/workers/wrangler/)
-- [GitHub Actions 文档](https://docs.github.com/en/actions)
+See [MDN's installability guidance](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).

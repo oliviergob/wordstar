@@ -1,0 +1,41 @@
+meta:
+  id: year-4-week-4
+  name: Week 4 - Adding the prefixes il- and ir-
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Prefixes il- / ir-'
+    pattern: '^il|^ir'
+    icon: prefix
+
+words:
+  - word: illegal
+    difficulty: 3
+    sentence: It is illegal to drop litter in the street.
+  - word: illegible
+    difficulty: 3
+    sentence: The smudged writing on my page was illegible.
+  - word: illogical
+    difficulty: 3
+    sentence: Wearing a woolly scarf on a hot day seemed illogical.
+  - word: illiterate
+    difficulty: 3
+    sentence: The once illiterate farmer learnt to read with his daughter.
+  - word: illicit
+    difficulty: 3
+    sentence: The children discovered an illicit shortcut during the board game.
+  - word: irregular
+    difficulty: 3
+    sentence: We found a pebble with an irregular shape.
+  - word: irrelevant
+    difficulty: 3
+    sentence: The question about dinosaurs was irrelevant to our maths lesson.
+  - word: irresponsible
+    difficulty: 3
+    sentence: Leaving the classroom taps running would be irresponsible.
+  - word: irrational
+    difficulty: 3
+    sentence: My irrational worry vanished when I saw the friendly puppy.
+  - word: irresistible
+    difficulty: 3
+    sentence: The smell of freshly baked bread was irresistible.

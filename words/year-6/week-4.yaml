@@ -1,0 +1,41 @@
+meta:
+  id: year-6-term-1b-week-4
+  name: Week 4 - Word families related in form and meaning
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Word families related in form and meaning'
+    pattern: 'temper|var'
+    icon: spelling
+
+words:
+  - word: temperature
+    difficulty: 3
+    sentence: We checked the temperature before choosing our coats.
+  - word: temper
+    difficulty: 2
+    sentence: I kept my temper when my tower fell over.
+  - word: temperament
+    difficulty: 3
+    sentence: The pony has a calm and friendly temperament.
+  - word: tempered
+    difficulty: 3
+    sentence: My excitement was tempered by the long queue.
+  - word: variety
+    difficulty: 3
+    sentence: Our garden has a variety of colourful flowers.
+  - word: vary
+    difficulty: 1
+    sentence: The colours of autumn leaves vary from tree to tree.
+  - word: variation
+    difficulty: 3
+    sentence: We noticed a variation in the patterns on each shell.
+  - word: varied
+    difficulty: 2
+    sentence: Our picnic included a varied selection of sandwiches.
+  - word: variable
+    difficulty: 3
+    sentence: The variable wind made flying our kite a challenge.
+  - word: variance
+    difficulty: 3
+    sentence: There was little variance in our sunflower measurements this week.

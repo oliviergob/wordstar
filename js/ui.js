@@ -25,46 +25,9 @@ const UI = (() => {
     onSettingsChanged = settingsChangedCb;
 
     _applyTheme(settings.theme);
-    _bindHome();
     _bindSettings();
     _bindRecords();
     _bindPause();
-  }
-
-  /* ── Home mode selector ────────────────────── */
-  function _bindHome() {
-    document.querySelectorAll('.mode-card[data-mode]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const mode = btn.dataset.mode;
-        if (mode === 'drop')      { Records.saveLastMode('drop'); showScreen('start'); }
-        else if (mode === 'book') { Book.openBookList(); }
-      });
-    });
-    document.getElementById('btn-drop-back')?.addEventListener('click', () => showScreen('home'));
-    document.getElementById('btn-book-list-back')?.addEventListener('click', () => showScreen('home'));
-  }
-
-  function renderHomeRecent() {
-    const el   = document.getElementById('home-recent');
-    if (!el) return;
-    const last = Records.loadLastMode();
-    if (!last) { el.classList.add('hidden'); return; }
-    el.classList.remove('hidden');
-    const label = last.mode === 'book' ? 'Continue reading' : 'Continue typing';
-    const title = last.mode === 'book'
-      ? (last.detail?.bookTitle || 'Last book')
-      : (last.detail?.packName  || 'Last pack');
-    el.innerHTML = `
-      <div>
-        <div class="home-recent-label">${label}</div>
-        <div class="home-recent-title">${title}</div>
-      </div>
-      <div class="home-recent-cta">→</div>
-    `;
-    el.onclick = () => {
-      if (last.mode === 'book') Book.openBookList();
-      else                       showScreen('start');
-    };
   }
 
   /* ── Word Pack List ────────────────────────── */
@@ -77,7 +40,7 @@ const UI = (() => {
       (builtInByType[p.type] ??= []).push(p);
     });
 
-    const typeLabels = { category: 'By Category', grade: 'By Grade', custom: 'My Packs' };
+    const typeLabels = { 'year-4': 'Year 4', 'year-6': 'Year 6 – Term 1B (Autumn 2)', custom: 'My Packs' };
 
     for (const [type, packs] of Object.entries(builtInByType)) {
       _appendSectionTitle(container, typeLabels[type] || type);
@@ -97,21 +60,6 @@ const UI = (() => {
       });
     }
 
-    /* Auto pack: words graduated from Book mode */
-    const bookMetaById = Object.fromEntries(
-      (window._booksManifest?.books || []).map(b => [b.id, b])
-    );
-    const autoPack = Records.getBooksAutoPack(bookMetaById);
-    if (autoPack.words.length > 0) {
-      _appendSectionTitle(container, 'From Books');
-      _appendPackCard(container, {
-        id:   autoPack.meta.id,
-        name: `${autoPack.meta.name} · ${autoPack.words.length} words`,
-        icon: autoPack.meta.icon,
-        type: 'from-books',
-        _raw: autoPack,
-      }, true);
-    }
   }
 
   function _appendSectionTitle(container, label) {
@@ -138,11 +86,14 @@ const UI = (() => {
 
   /* ── Settings ──────────────────────────────── */
   function _bindSettings() {
+    let resumeAfterSettings = false;
     document.getElementById('btn-open-settings')?.addEventListener('click', () => {
+      resumeAfterSettings = false;
       _populateSettings();
       showOverlay('settings');
     });
     document.getElementById('btn-pause-settings')?.addEventListener('click', () => {
+      resumeAfterSettings = true;
       _populateSettings();
       hideOverlay('pause');
       showOverlay('settings');
@@ -150,6 +101,10 @@ const UI = (() => {
     document.getElementById('btn-settings-close')?.addEventListener('click', () => {
       _readSettings();
       hideOverlay('settings');
+      if (resumeAfterSettings) {
+        resumeAfterSettings = false;
+        window.Game?.resume();
+      }
     });
 
     /* Custom pack upload */
@@ -172,9 +127,8 @@ const UI = (() => {
   }
 
   function _populateSettings() {
-    _set('set-translation', settings.translationLang);
     _set('set-keyboard',    settings.showKeyboard, 'check');
-    _set('set-accent',      settings.accent || 'us');
+    _set('set-accent',      'gb');
     _set('set-tts',         settings.ttsEnabled,   'check');
     _set('set-spell-on-miss', settings.spellOnMiss, 'check');
     _set('set-tts-speed',   settings.ttsSpeed);
@@ -188,7 +142,6 @@ const UI = (() => {
   }
 
   function _readSettings() {
-    settings.translationLang = _get('set-translation');
     settings.showKeyboard    = _get('set-keyboard', 'check');
     settings.accent          = _get('set-accent');
     settings.ttsEnabled      = _get('set-tts',      'check');
@@ -243,7 +196,7 @@ const UI = (() => {
       showScreen('records');
     });
     document.getElementById('btn-records-back')?.addEventListener('click', () => {
-      showScreen('home');
+      showScreen('start');
     });
     document.getElementById('btn-export-data')?.addEventListener('click', () => {
       Records.exportAll();
@@ -299,32 +252,125 @@ const UI = (() => {
   }
 
   /* ── Summary screen ────────────────────────── */
+  function buildFeedback(attempts) {
+    const words = new Map();
+    attempts.forEach(attempt => {
+      const entry = words.get(attempt.word) || { word: attempt.word, attempts: 0, errors: 0, misses: 0 };
+      entry.attempts++;
+      entry.errors += attempt.errors || 0;
+      entry.misses += attempt.success ? 0 : 1;
+      entry.latest = attempt;
+      words.set(attempt.word, entry);
+    });
+    const entries = Array.from(words.values());
+    entries.forEach(entry => {
+      entry.cleanFinish = entry.latest.success && !entry.latest.errors;
+      entry.category = !entry.latest.success ? 'Still practising'
+        : entry.errors || entry.misses ? 'Needed a little help' : 'Spelled without mistakes';
+      entry.priority = !entry.latest.success ? 3 : entry.latest.errors ? 2 : 1;
+    });
+    const practice = entries.filter(entry => entry.errors || entry.misses)
+      .sort((a, b) => b.priority - a.priority ||
+        (b.latest.errors || 0) - (a.latest.errors || 0) ||
+        b.misses / b.attempts - a.misses / a.attempts ||
+        b.errors / b.attempts - a.errors / a.attempts || a.word.localeCompare(b.word))
+      .slice(0, 3);
+    return { entries, practice, clean: entries.filter(entry => entry.cleanFinish).length,
+      completed: entries.filter(entry => entry.latest.success).length };
+  }
+
   function showSummary(result) {
-    document.getElementById('sum-score').textContent    = result.score;
-    document.getElementById('sum-words').textContent    = result.wordsStudied;
-    document.getElementById('sum-accuracy').textContent = result.accuracy + '%';
-    document.getElementById('sum-streak').textContent   = result.maxStreak;
+    const feedback = buildFeedback(result.wordResults || []);
+    const wordObjects = new Map((result.words || []).map(word => [word.word, word]));
+    document.getElementById('sum-score').textContent = result.score;
+    document.getElementById('sum-words').textContent = feedback.entries.length;
+    document.getElementById('sum-accuracy').textContent = `${feedback.completed}/${feedback.entries.length}`;
+    document.getElementById('sum-streak').textContent = result.maxStreak;
+    const positive = document.getElementById('sum-positive');
+    positive.textContent = !feedback.entries.length ? 'Ready when you are. Try a round to see your progress.'
+      : feedback.clean ? `You finished ${feedback.clean} ${feedback.clean === 1 ? 'word' : 'words'} without mistakes!`
+      : 'Good effort! Every try helps you practise your spellings.';
+    document.getElementById('sum-completed-note').textContent = 'Based on your latest attempt at each word.';
 
+    const focus = document.getElementById('sum-practice-list');
+    focus.replaceChildren();
+    document.getElementById('sum-practice-title').textContent = feedback.practice.length ? "Let's practise these" :
+      feedback.entries.length ? 'Great spelling this round!' : 'Your next step';
+    document.getElementById('sum-practice-note').textContent = feedback.practice.length
+      ? 'A short round with just these words, one try each.'
+      : feedback.entries.length ? 'You completed every word without mistakes. Try another pack when you are ready.'
+      : 'Choose a pack and give it a go.';
+
+    function spelling(word) {
+      const label = document.createElement('span');
+      label.className = 'summary-spelling';
+      const pattern = wordObjects.get(word)?.spellingCard?.pattern;
+      let regex;
+      try { if (pattern) regex = new RegExp(pattern, 'gi'); } catch { /* Show plain spelling. */ }
+      let cursor = 0;
+      if (regex) for (const match of word.matchAll(regex)) {
+        if (!match[0]) continue;
+        label.append(document.createTextNode(word.slice(cursor, match.index)));
+        const mark = document.createElement('mark');
+        mark.textContent = match[0];
+        label.append(mark);
+        cursor = match.index + match[0].length;
+      }
+      label.append(document.createTextNode(word.slice(cursor)));
+      return label;
+    }
+
+    feedback.practice.forEach(entry => {
+      const card = document.createElement('div');
+      card.className = 'practice-word';
+      const copy = document.createElement('div');
+      copy.append(spelling(entry.word));
+      const reason = document.createElement('p');
+      reason.textContent = entry.cleanFinish ? 'You got it right on your latest try.'
+        : !entry.latest.success ? 'A little more practice will help.' : 'Try it again with fewer typing mistakes.';
+      copy.append(reason);
+      const listen = document.createElement('button');
+      listen.className = 'btn btn-ghost';
+      listen.textContent = 'Hear word';
+      listen.setAttribute('aria-label', `Hear ${entry.word}`);
+      const word = wordObjects.get(entry.word);
+      listen.disabled = !word?.wordAudio || !settings.ttsEnabled;
+      listen.onclick = () => Audio.speakWord(word);
+      card.append(copy, listen);
+      focus.append(card);
+    });
+
+    const practise = document.getElementById('btn-practise-words');
+    practise.hidden = feedback.practice.length === 0;
+    practise.onclick = () => window.Game?.practise(feedback.practice.map(entry => entry.word));
     const list = document.getElementById('sum-word-list');
-    list.innerHTML = (result.wordResults || []).map(w => `
-      <div class="sum-word-item ${w.success ? 'success' : 'miss'}">
-        <span class="word-result-icon">${w.success ? '✅' : '❌'}</span>
-        <span>${w.word}</span>
-        <span style="color:var(--text-dim);font-size:.8rem;margin-left:auto;">${w.errors} errors</span>
-      </div>
-    `).join('');
-
-    document.getElementById('btn-play-again')?.addEventListener('click', () => window.Game?.restart(), { once: true });
-    document.getElementById('btn-back-home')?.addEventListener('click', () => {
-      showScreen('home');
-    }, { once: true });
-
+    list.replaceChildren();
+    for (const category of ['Spelled without mistakes', 'Needed a little help', 'Still practising']) {
+      const entries = feedback.entries.filter(entry => entry.category === category);
+      if (!entries.length) continue;
+      const heading = document.createElement('h4');
+      heading.textContent = category;
+      list.append(heading);
+      entries.forEach(entry => {
+        const row = document.createElement('div');
+        row.className = `sum-word-item ${category === 'Still practising' ? 'miss' : 'success'}`;
+        row.append(spelling(entry.word));
+        if (entry.cleanFinish && (entry.errors || entry.misses)) {
+          const note = document.createElement('small');
+          note.textContent = 'Finished without mistakes';
+          row.append(note);
+        }
+        list.append(row);
+      });
+    }
+    document.getElementById('btn-play-again').onclick = () => { Audio.stopSpeech(); window.Game?.restart(); };
+    document.getElementById('btn-back-home').onclick = () => { Audio.stopSpeech(); showScreen('start'); };
     showScreen('summary');
+    document.getElementById('screen-summary').scrollTop = 0;
   }
 
   return {
     init, showScreen, showOverlay, hideOverlay,
-    buildPackList, showSummary, refreshCustomList,
-    renderHomeRecent,
+    buildPackList, showSummary, buildFeedback, refreshCustomList,
   };
 })();

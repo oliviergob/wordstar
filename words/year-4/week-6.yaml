@@ -1,0 +1,41 @@
+meta:
+  id: year-4-week-6
+  name: Week 6 - Words with /zhun/ endings spelt with -sion
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Ending -sion'
+    pattern: 'sion$'
+    icon: suffix
+
+words:
+  - word: division
+    difficulty: 3
+    sentence: We practised division by sharing counters into equal groups.
+  - word: invasion
+    difficulty: 3
+    sentence: An invasion of ants reached our picnic blanket.
+  - word: confusion
+    difficulty: 3
+    sentence: The matching coats caused confusion in the cloakroom.
+  - word: decision
+    difficulty: 3
+    sentence: Choosing our team name was a difficult decision.
+  - word: collision
+    difficulty: 3
+    sentence: We avoided a collision by stopping our toy cars.
+  - word: television
+    difficulty: 3
+    sentence: We watched a nature programme on television.
+  - word: revision
+    difficulty: 3
+    sentence: I did some spelling revision before the quiz.
+  - word: erosion
+    difficulty: 3
+    sentence: We saw signs of erosion along the river bank.
+  - word: inclusion
+    difficulty: 3
+    sentence: The inclusion of ramps helps everyone enter the library.
+  - word: explosion
+    difficulty: 3
+    sentence: The science teacher showed a video of a volcanic explosion.

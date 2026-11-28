@@ -1,0 +1,41 @@
+meta:
+  id: year-6-term-1b-week-3
+  name: Week 3 - Words ending in -ably
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Words ending in -ably'
+    pattern: 'ably$'
+    icon: spelling
+
+words:
+  - word: adorably
+    difficulty: 3
+    sentence: The puppy tilted its head adorably at the camera.
+  - word: valuably
+    difficulty: 3
+    sentence: Our classroom helper contributed valuably to the garden project.
+  - word: believably
+    difficulty: 3
+    sentence: She acted believably as the queen in our play.
+  - word: considerably
+    difficulty: 3
+    sentence: My sunflower grew considerably during the summer holidays.
+  - word: tolerably
+    difficulty: 3
+    sentence: I played the new tune tolerably after some practice.
+  - word: changeably
+    difficulty: 3
+    sentence: The wind blew changeably, sending our kite in different directions.
+  - word: noticeably
+    difficulty: 3
+    sentence: The days became noticeably longer as spring arrived.
+  - word: dependably
+    difficulty: 3
+    sentence: Our classroom clock ticks dependably throughout the school day.
+  - word: comfortably
+    difficulty: 3
+    sentence: We sat comfortably on cushions during story time.
+  - word: reasonably
+    difficulty: 3
+    sentence: The shop sells notebooks at reasonably low prices.

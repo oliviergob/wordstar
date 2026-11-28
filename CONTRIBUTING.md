@@ -1,78 +1,101 @@
 # Contributing to WordDrop
 
-## Adding Word Packs
+## Word packs
 
-### YAML Format
+Built-in packs live under `words/`, currently grouped by school year and week.
+Add each new built-in pack to `words/manifest.json` with its `id`, `name`, `icon`,
+`path` and `type`. Paths are relative to the site root, for example
+`words/year-4/week-1.yaml`. Pack IDs must be unique. If offline precaching is later
+activated, also maintain the YAML asset list in `service-worker.js`.
 
 ```yaml
 meta:
-  id: my-pack          # unique ID, no spaces
-  name: My Word Pack   # display name
-  icon: ⭐             # emoji icon
+  id: my-pack
+  name: My Spelling Pack
+  icon: "??"
   default_image_size: 200
+  # Optional: a visual spelling card replaces the image.
+  spelling_card:
+    label: Sound spelling
+    pattern: 'augh|au'
+    icon: sound
 
 words:
-  - word: apple
-    emoji: 🍎
-    image: apple.gif          # optional: put file in words/images/
-    difficulty: 2             # 1=short (3-4 letters), 2=medium (5-6), 3=long (7+)
-    translations:
-      zh: 苹果
-      ja: りんご
-      es: manzana
-      fr: pomme
-    tags: [fruit]
+  - word: caught
+    sentence: I caught the ball with both hands.
+    difficulty: 2
 ```
 
-### Image files
+Each entry needs a non-empty lowercase `word`. `sentence` is required for audio
+generation: use one natural British English sentence of 4?12 words containing the
+exact target word, without changing its form. Choose simple, age-appropriate
+situations and review meaning, grammar and suitability before publication.
+`difficulty` is a gameplay weight; existing packs use values from 1 to 3.
 
-Place image files in `words/images/`. Supported formats: GIF, WebP, PNG, SVG.
-If no image is provided, the game fetches from Giphy API automatically.
+Optional word fields include `emoji`, `image`, `image_size`, `tags`, `translations`
+and an explicit `syllables` array. Translation display is currently disabled.
+Relative image filenames resolve under `words/images/`; root-relative and HTTP(S)
+image URLs also work. Without a spelling card, the loader tries an image, then
+Giphy if a key is configured, then an emoji fallback. Giphy is not automatic
+without a configured key.
 
----
+## Fill missing sentences with Codex
 
-## AI-Assisted Word Pack Generation
+Use the checked-in
+[generate-word-sentences skill](.agents/skills/generate-word-sentences/SKILL.md):
 
-Copy the prompt below into Claude, ChatGPT, or any AI assistant:
-
-```
-Please generate a WordDrop word pack YAML file for these words:
-[paste your word list here]
-
-Use this exact format:
-
-meta:
-  id: [choose-a-unique-id]
-  name: [Pack Name]
-  icon: [one emoji]
-  default_image_size: 200
-
-words:
-  - word: [english word, lowercase]
-    emoji: [most representative emoji]
-    difficulty: [1 if 3-4 letters / 2 if 5-6 letters / 3 if 7+ letters]
-    translations:
-      zh: [Chinese translation]
-      ja: [Japanese translation]
-      es: [Spanish translation]
-      fr: [French translation]
-    tags: [[category tag]]
-
-Rules:
-- word must be lowercase
-- Pick the single most representative emoji
-- difficulty based purely on letter count
-- translations should be the most common, simple translation
-- tags: use one of: fruit, animal, food, drink, nature, transport, body, color, number, clothing, furniture, tool, place, emotion
+```text
+Use $generate-word-sentences to fill missing sentences.
 ```
 
-Save the output as a `.yaml` file and upload it in the game settings, or submit a pull request.
+The skill's Python helper scans YAML programmatically for missing, null or blank
+sentences. Codex writes the examples; the helper validates them and preserves
+existing sentences, other fields and comments. No AWS or external model API is
+used. To inspect the pending entries yourself:
 
----
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r .agents/skills/generate-word-sentences/scripts/requirements.txt
+.\.venv\Scripts\python.exe .agents/skills/generate-word-sentences/scripts/sentences.py scan
+```
 
-## Pull Request Guidelines
+Create the virtual environment first as shown in [README.md](README.md).
 
-1. One pack per PR is ideal
-2. Test your YAML by uploading it in the game before submitting
-3. Word lists should be thematically coherent
-4. Minimum 10 words per pack
+## Generate audio
+
+Follow the [Polly pipeline guide](pipelines/sentences/README.md). Each entry gets a
+word MP3 and a sentence MP3. Include the per-pack `manifest.json` alongside the
+recordings: the app uses it to match the word, sentence and entry index.
+
+Keep YAML, source code and `.env.example` in Git. Keep credentials, recordings and
+generated cache manifests out of Git. Regenerate audio after changing text or
+reordering entries; otherwise stale clips can be rejected by the app. Packaging
+must include `words/audio/` separately.
+
+Users can upload YAML through Settings for local practice, but uploaded packs do
+not currently resolve generated recordings. For recorded audio, add the pack as a
+built-in pack and generate it through the pipeline.
+
+## Checks
+
+Start a local server, select the affected pack, and check correct-letter input,
+wrong-letter replay, word/sentence playback, miss review, volume and playback speed.
+Inspect YAML diffs to ensure unrelated content and existing sentences are preserved.
+
+For changes to the audio pipeline:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s pipelines/sentences
+```
+
+The browser audio check uses Playwright, installed Microsoft Edge, and all local
+recordings. It tests pack/audio mapping, stale-text rejection, playback control,
+service-worker response logic and decoding a real MP3. It does not verify that a
+service worker is registered by the app or that the whole app works offline.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install playwright
+.\.venv\Scripts\python.exe tests/test_recorded_audio.py
+```
+
+Keep pull requests focused and describe changes and relevant checks. Existing
+uncommitted user edits should not be replaced as part of unrelated work.

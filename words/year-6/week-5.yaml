@@ -1,0 +1,41 @@
+meta:
+  id: year-6-term-1b-week-5
+  name: Week 5 - Word families related in form and meaning
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Word families related in form and meaning'
+    pattern: 'gest|light'
+    icon: spelling
+
+words:
+  - word: suggest
+    difficulty: 3
+    sentence: I suggest we build a bridge with these blocks.
+  - word: digest
+    difficulty: 2
+    sentence: Our bodies need time to digest a big meal.
+  - word: congestion
+    difficulty: 3
+    sentence: We left early to avoid traffic congestion near the school.
+  - word: gesture
+    difficulty: 3
+    sentence: She welcomed the new pupil with a friendly gesture.
+  - word: gestation
+    difficulty: 3
+    sentence: We learnt about the gestation period of elephants at school.
+  - word: lightning
+    difficulty: 3
+    sentence: We watched lightning flash across the sky from indoors.
+  - word: daylight
+    difficulty: 3
+    sentence: We finished our walk while there was still daylight.
+  - word: enlighten
+    difficulty: 3
+    sentence: Could you enlighten us about how this puzzle works?
+  - word: twilight
+    difficulty: 3
+    sentence: We watched the first stars appear in the twilight.
+  - word: limelight
+    difficulty: 3
+    sentence: The school choir enjoyed its moment in the limelight.

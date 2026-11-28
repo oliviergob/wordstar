@@ -1,0 +1,41 @@
+meta:
+  id: year-4-week-3
+  name: Week 3 - Adding the prefix im-
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Prefix im-'
+    pattern: '^im'
+    icon: prefix
+
+words:
+  - word: immature
+    difficulty: 3
+    sentence: The immature apples were still too small to pick.
+  - word: immeasurable
+    difficulty: 3
+    sentence: Our new puppy brought us immeasurable joy.
+  - word: impossible
+    difficulty: 3
+    sentence: It is impossible to draw a square with three sides.
+  - word: immortal
+    difficulty: 3
+    sentence: The immortal dragon appears in every story.
+  - word: imperfect
+    difficulty: 3
+    sentence: Our imperfect cake still tasted delicious.
+  - word: impatient
+    difficulty: 3
+    sentence: I felt impatient while waiting for my birthday.
+  - word: immovable
+    difficulty: 3
+    sentence: The huge rock seemed immovable, even with our tools.
+  - word: impolite
+    difficulty: 3
+    sentence: It is impolite to interrupt someone who is speaking.
+  - word: important
+    difficulty: 3
+    sentence: It is important to wash your hands before eating.
+  - word: improper
+    difficulty: 3
+    sentence: Wearing muddy boots indoors is improper in our house.

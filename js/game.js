@@ -4,17 +4,22 @@
 const Game = (() => {
 
   /* ── Speed config ──────────────────────────── */
+  // Run at 60% of the original pace, including word spawn frequency.
+  const SESSION_WORD_LIMIT = 10;
   const SPEED_CONFIGS = {
-    beginner: { spawnInterval: 25000, fallSpeed:  80, maxItems: 1 },
-    normal:   { spawnInterval: 15000, fallSpeed: 120, maxItems: 2 },
-    fast:     { spawnInterval: 10000, fallSpeed: 180, maxItems: 3 },
-    expert:   { spawnInterval:  6000, fallSpeed: 240, maxItems: 4 },
+    gentle:   { spawnInterval: 50000 / 0.6, fallSpeed: 19.2, maxItems: 1 },
+    beginner: { spawnInterval: 25000 / 0.6, fallSpeed:  48, maxItems: 1 },
+    normal:   { spawnInterval: 15000 / 0.6, fallSpeed:  72, maxItems: 2 },
+    fast:     { spawnInterval: 10000 / 0.6, fallSpeed: 108, maxItems: 3 },
+    expert:   { spawnInterval:  6000 / 0.6, fallSpeed: 144, maxItems: 4 },
   };
 
   /* ── State ─────────────────────────────────── */
   let settings     = {};
   let wordList     = [];
+  let practiceQueue = null;
   let currentPack  = null;
+  let packSelectionVersion = 0;
 
   let fallingItems = [];   /* array of FallingItem */
   let activeItem   = null; /* item currently being typed */
@@ -29,13 +34,14 @@ const Game = (() => {
 
   let lastTimestamp  = 0;
   let spawnTimer     = 0;
+  let nextWordDelay  = 0;
   let running        = false;
   let rafId          = null;
 
   let flashOverlay   = null;
   let flashTimer     = 0;
 
-  /* Review-after-miss state (syllable playback + forced retype) */
+  /* Review-after-miss state (whole-word playback + guided retype) */
   let isSpelling     = false;
   let spellCtx       = null;  /* see _reviewAfterMiss for shape */
   let spellSkip      = false;
@@ -69,36 +75,41 @@ const Game = (() => {
     await UI.buildPackList(manifest, customPacks);
     Input.init(_onKey);
 
-    /* Book mode setup */
-    await Book.init();
-    window._booksManifest = Book.getManifest();
-    UI.renderHomeRecent();
 
-    UI.showScreen('home');
+    UI.showScreen('start');
   }
 
   /* ── Pack selected ─────────────────────────── */
   async function _onPackSelected(packMeta) {
+    const selection = ++packSelectionVersion;
+    RoundPreview.cancel();
+    running = false;
+    cancelAnimationFrame(rafId);
+    Audio.stopSpeech();
+    Audio.stopBGM();
     let raw;
     if (packMeta._raw) {
       raw = packMeta._raw;
     } else {
       raw = await WordLoader.loadPack(packMeta.path);
     }
+    if (selection !== packSelectionVersion) return;
+    practiceQueue = null;
     wordList    = WordLoader.parsePack(raw, packMeta.id);
     currentPack = packMeta;
 
-    Records.saveLastMode('drop', { packId: packMeta.id, packName: packMeta.name });
 
     const progress = Records.loadProgress();
     const turn     = Records.loadTurn();
     WordEngine.init(wordList, progress, turn);
 
-    _startSession();
+    const completed = await RoundPreview.start(wordList, packMeta.name);
+    if (completed && selection === packSelectionVersion) _startSession();
   }
 
   /* ── Session ───────────────────────────────── */
   function _startSession() {
+    Audio.stopSpeech();
     fallingItems   = [];
     activeItem     = null;
     typingState    = null;
@@ -109,6 +120,7 @@ const Game = (() => {
     maxCombo       = 0;
     sessionResults = [];
     spawnTimer     = 0;
+    nextWordDelay  = 0;
     flashOverlay   = null;
     nextPrefetched = null;
     _prefetching   = false;
@@ -127,9 +139,12 @@ const Game = (() => {
   }
 
   function endSession() {
+    packSelectionVersion++;
+    RoundPreview.cancel();
     running = false;
     cancelAnimationFrame(rafId);
     Audio.stopBGM();
+    Audio.stopSpeech();
     Renderer.setKeyboardVisible(false);
     _saveSession();
     _showSummary();
@@ -139,11 +154,26 @@ const Game = (() => {
     if (currentPack) _onPackSelected(currentPack);
   }
 
+  async function practise(names) {
+    const selected = wordList.filter(word => names.includes(word.word)).slice(0, 3);
+    if (!selected.length) return;
+    const selection = ++packSelectionVersion;
+    running = false;
+    cancelAnimationFrame(rafId);
+    Audio.stopSpeech();
+    WordEngine.init(selected, Records.loadProgress(), Records.loadTurn());
+    practiceQueue = selected.slice();
+    const completed = await RoundPreview.start(selected, 'A little extra practice');
+    if (completed && selection === packSelectionVersion) _startSession();
+  }
+
   function pause() {
     if (!running) return;
     running = false;
     cancelAnimationFrame(rafId);
     Audio.stopBGM();
+    fallingItems.filter(item => item.waitingForSpeech).forEach(item => item.introVersion++);
+    Audio.stopSpeech();
     UI.showOverlay('pause');
   }
 
@@ -152,6 +182,7 @@ const Game = (() => {
     UI.hideOverlay('pause');
     if (settings.bgmEnabled) Audio.startBGM();
     running = true;
+    fallingItems.filter(item => item.waitingForSpeech).forEach(_readIntro);
     lastTimestamp = performance.now();
     rafId = requestAnimationFrame(_loop);
   }
@@ -164,22 +195,33 @@ const Game = (() => {
 
     /* All game-logic updates (spawn, fall, miss-detect, active-switch) pause during spelling */
     if (!isSpelling) {
+      if (!practiceQueue && sessionResults.length >= SESSION_WORD_LIMIT) {
+        endSession();
+        return;
+      }
       const cfg = _speedCfg();
 
       /* Spawn: fire immediately when screen has no live item (tight pacing),
          otherwise wait for spawnInterval before adding the next concurrent item */
       spawnTimer += dt * 1000;
+      nextWordDelay = Math.max(0, nextWordDelay - dt * 1000);
       const liveCount = fallingItems.filter(i => !i.missed).length;
       const screenEmpty     = liveCount === 0;
+      if (screenEmpty && practiceQueue && practiceQueue.length === 0 && !_spawning) {
+        endSession();
+        return;
+      }
       const intervalElapsed = spawnTimer >= cfg.spawnInterval;
-      if ((screenEmpty || intervalElapsed) && liveCount < cfg.maxItems && !_spawning) {
+      if (nextWordDelay === 0 && (screenEmpty || intervalElapsed) && liveCount < cfg.maxItems && !_spawning) {
         spawnTimer = 0;
         _spawnWord();
       }
 
       const danger = Renderer.getDangerY();
       fallingItems.forEach(item => {
-        if (item.freezeTimer > 0) {
+        if (item.waitingForSpeech) {
+          // Gentle mode gives the recording its own untimed listening phase.
+        } else if (item.freezeTimer > 0) {
           item.freezeTimer -= dt * 1000;
         } else {
           item.y += item.speed * dt;
@@ -241,6 +283,9 @@ const Game = (() => {
   /* ── Spawn ─────────────────────────────────── */
   async function _spawnWord() {
     if (_spawning) return;
+    // Reserve slots for cards already falling, including faster multi-card modes.
+    if (!practiceQueue && sessionResults.length + fallingItems.filter(item => !item.missed).length >= SESSION_WORD_LIMIT) return;
+    const selection = packSelectionVersion;
     _spawning = true;
     try {
       let word, img;
@@ -249,17 +294,18 @@ const Game = (() => {
         nextPrefetched = null;
       } else {
         /* Cold path: first spawn, or prefetch not yet ready — load inline */
-        word = WordEngine.selectNext();
+        word = practiceQueue ? practiceQueue.shift() : WordEngine.selectNext();
         if (!word) return;
         const [url] = await Promise.all([
           WordLoader.resolveImage(word),
-          Audio.prefetchWord(word.word),
+          Audio.prefetchWord(word),
         ]);
         img = await WordLoader.preloadImage(url);
       }
 
+      if (!running || selection !== packSelectionVersion) return;
       const cfg = _speedCfg();
-      fallingItems.push({
+      const item = {
         word,
         x: Renderer.getCanvasW() / 2,
         y: Renderer.getSpawnY(),
@@ -268,12 +314,16 @@ const Game = (() => {
         shakeOffset: 0,
         shakeTimer:  0,
         freezeTimer: 0,
+        waitingForSpeech: settings.speed === 'gentle',
+        introVersion: 0,
         missed:      false,
         errorCount:  0,
-      });
+      };
+      fallingItems.push(item);
 
-      if (!activeItem) _switchActive(fallingItems[fallingItems.length - 1]);
-      Audio.speakWord(word.word);
+      if (!activeItem) _switchActive(item);
+      if (item.waitingForSpeech) _readIntro(item);
+      else Audio.speakExample(word);
     } finally {
       _spawning = false;
     }
@@ -282,7 +332,18 @@ const Game = (() => {
     _prefetchNext();
   }
 
+  async function _readIntro(item) {
+    const version = ++item.introVersion;
+    try {
+      await Audio.speakExample(item.word);
+    } finally {
+      // A paused intro is replayed on resume; its cancelled promise cannot release it.
+      if (item.introVersion === version) item.waitingForSpeech = false;
+    }
+  }
+
   async function _prefetchNext() {
+    if (practiceQueue) return;
     if (nextPrefetched || _prefetching) return;
     _prefetching = true;
     try {
@@ -290,7 +351,7 @@ const Game = (() => {
       if (!word) return;
       const [url] = await Promise.all([
         WordLoader.resolveImage(word),
-        Audio.prefetchWord(word.word),
+        Audio.prefetchWord(word),
       ]);
       const img = await WordLoader.preloadImage(url);
       nextPrefetched = { word, img };
@@ -319,9 +380,10 @@ const Game = (() => {
 
   /* ── Key handler ───────────────────────────── */
   function _onKey(key) {
+    if (!running) return;
     if (isSpelling) {
       if (spellCtx?.phase === 'typing') _reviewKey(key);
-      /* In intro/syllables/done phases, keys are ignored — tap outside keyboard to skip */
+      /* In intro/done phases, keys are ignored — tap outside keyboard to skip */
       return;
     }
     if (key === 'ESCAPE') {
@@ -341,7 +403,7 @@ const Game = (() => {
   /* ── Review typing-phase key handler ────────── */
   function _reviewKey(key) {
     if (!spellCtx) return;
-    const { word, typedIndex, syllables } = spellCtx;
+    const { word, typedIndex } = spellCtx;
     const expected = word[typedIndex];
     if (!expected) return;
     if (key.toLowerCase() === expected.toLowerCase()) {
@@ -353,21 +415,11 @@ const Game = (() => {
     } else {
       spellCtx.wrongFlashT = 400;
       Renderer.highlightKey(expected.toLowerCase(), 'wrong');
-      /* Re-say syllable containing current letter to reinforce */
-      const sylIdx = _letterToSyllableIndex(spellCtx.typedIndex, syllables);
       Audio.stopSpeech();
-      Audio.speak(syllables[sylIdx]);
+      Audio.speakWord(spellCtx.wordObj);
     }
   }
 
-  function _letterToSyllableIndex(letterIdx, syllables) {
-    let acc = 0;
-    for (let i = 0; i < syllables.length; i++) {
-      acc += syllables[i].length;
-      if (letterIdx < acc) return i;
-    }
-    return syllables.length - 1;
-  }
 
   function _onCorrectKey(letter) {
     typingState.typed += letter;
@@ -414,7 +466,11 @@ const Game = (() => {
       'wrong'
     );
     _setFlash('rgba(244,67,54,0.3)', 0.3);
-    Audio.speakWord(activeItem.word.word);
+    if (settings.speed === 'gentle') {
+      activeItem.freezeTimer = Math.max(activeItem.freezeTimer, 500);
+    }
+    // Keep the introductory sentence intact if a key is pressed while listening.
+    if (!activeItem.waitingForSpeech) Audio.speakWord(activeItem.word);
 
     /* Tier demotion: drop combo to bottom of previous tier (one tier down) */
     if      (letterCombo >= 60) letterCombo = 30;
@@ -459,7 +515,8 @@ const Game = (() => {
     _setFlash('rgba(76,175,80,0.25)', 0.3);
     Audio.playSuccess();
 
-    /* Pick next active; next spawn fires immediately via screenEmpty check in loop */
+    /* Gentle mode leaves a short breathing space before the next card. */
+    nextWordDelay = settings.speed === 'gentle' ? 200 : 0;
     const live = fallingItems.filter(i => !i.missed);
     _switchActive(live.sort((a, b) => b.y - a.y)[0] || null);
     spawnTimer = 0;
@@ -474,7 +531,7 @@ const Game = (() => {
 
     sessionResults.push({ word: item.word.word, success: false, errors: item.errorCount });
     WordEngine.recordResult(item.word, item.errorCount, false);
-    WordEngine.requeueMissed(item.word);
+    if (!practiceQueue) WordEngine.requeueMissed(item.word);
     Renderer.stripResolveActive('miss');
 
     /* Juice: shatter the image + big screen shake */
@@ -493,25 +550,19 @@ const Game = (() => {
     }
   }
 
-  /* ── Review after miss: syllable playback + forced retype ──
-     Phases:
-       intro      — image + word shown, full word spoken
-       syllables  — each syllable highlighted and spoken in sequence
-       typing     — player must type the word correctly; wrong key re-says the syllable
-       done       — brief celebration, full word spoken once more
-     Two-tap outside the keyboard skips the entire card (escape hatch). */
+  /* Review after miss: listen to the whole word, then copy its visible letters. */
   async function _reviewAfterMiss(item) {
     const word      = item.word.word;
-    const syllables = (item.word.syllables && item.word.syllables.length)
-      ? item.word.syllables
-      : [word];
+    const syllables = [word];
 
     isSpelling = true;
     spellSkip  = false;
     spellCtx   = {
       word,
+      wordObj:      item.word,
       img:          item.img,
       emoji:        item.word.emoji,
+      spellingCard: item.word.spellingCard,
       syllables,
       phase:        'intro',
       syllableIndex: -1,
@@ -522,22 +573,9 @@ const Game = (() => {
     /* Intro */
     await _sleep(300);
     if (spellSkip) return _endSpell();
-    await Audio.speak(word);
+    await Audio.speakExample(item.word);
     if (spellSkip) return _endSpell();
     await _sleep(250);
-    if (spellSkip) return _endSpell();
-
-    /* Syllable playback */
-    spellCtx.phase = 'syllables';
-    for (let i = 0; i < syllables.length; i++) {
-      spellCtx.syllableIndex = i;
-      await Audio.speak(syllables[i]);
-      if (spellSkip) return _endSpell();
-      await _sleep(200);
-      if (spellSkip) return _endSpell();
-    }
-    spellCtx.syllableIndex = -1;
-    await _sleep(300);
     if (spellSkip) return _endSpell();
 
     /* Forced retype — wait until player has typed the whole word (or skipped) */
@@ -551,7 +589,7 @@ const Game = (() => {
     /* Done */
     spellCtx.phase = 'done';
     await _sleep(120);
-    await Audio.speak(word);
+    await Audio.speakWord(item.word);
     if (spellSkip) return _endSpell();
     await _sleep(400);
 
@@ -598,7 +636,7 @@ const Game = (() => {
 
   /* ── Speed config ──────────────────────────── */
   function _speedCfg() {
-    return SPEED_CONFIGS[settings.speed] || SPEED_CONFIGS.normal;
+    return SPEED_CONFIGS[settings.speed] || SPEED_CONFIGS.gentle;
   }
 
   /* ── Session save & summary ────────────────── */
@@ -629,6 +667,7 @@ const Game = (() => {
         ? Math.round(successes / sessionResults.length * 100) : 0,
       maxStreak,
       wordResults:  sessionResults,
+      words: wordList,
     });
   }
 
@@ -638,7 +677,7 @@ const Game = (() => {
     WordLoader.setGiphyKey(s.giphyKey || '');
     Audio.updateVolume(s.volume ?? 0.8);
     Renderer.setKeyboardVisible(s.showKeyboard);
-    if (s.bgmEnabled) Audio.startBGM(); else Audio.stopBGM();
+    if (running && s.bgmEnabled) Audio.startBGM(); else Audio.stopBGM();
   }
 
   /* ── Scoring system ────────────────────────── */
@@ -657,7 +696,7 @@ const Game = (() => {
     return 1;
   }
 
-  return { boot, endSession, restart, pause, resume };
+  return { boot, endSession, restart, practise, pause, resume };
 })();
 
 /* ── Boot on load ──────────────────────────────── */

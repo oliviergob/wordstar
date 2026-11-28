@@ -1,0 +1,41 @@
+meta:
+  id: year-6-term-1b-week-6
+  name: Week 6 - Creating diminutives using prefixes micro- or mini-
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Creating diminutives using prefixes micro- or mini-'
+    pattern: '^micro|^mini'
+    icon: spelling
+
+words:
+  - word: minibus
+    difficulty: 3
+    sentence: Our class travelled to the museum in a minibus.
+  - word: miniskirt
+    difficulty: 3
+    sentence: The dancer wore a bright miniskirt over purple leggings.
+  - word: minicam
+    difficulty: 3
+    sentence: We used a minicam to film birds visiting our feeder.
+  - word: minibeast
+    difficulty: 3
+    sentence: We found a tiny minibeast hiding beneath a leaf.
+  - word: minicab
+    difficulty: 3
+    sentence: We booked a minicab to take us to the station.
+  - word: minimum
+    difficulty: 3
+    sentence: We need a minimum of four players for this game.
+  - word: microscope
+    difficulty: 3
+    sentence: We examined a leaf through the classroom microscope.
+  - word: microchip
+    difficulty: 3
+    sentence: Our cat has a microchip to help identify her.
+  - word: microphone
+    difficulty: 3
+    sentence: I spoke clearly into the microphone at assembly.
+  - word: microwave
+    difficulty: 3
+    sentence: An adult heated our soup in the microwave.

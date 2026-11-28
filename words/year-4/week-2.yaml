@@ -1,0 +1,41 @@
+meta:
+  id: year-4-week-2
+  name: Week 2 - Adding the prefix in-
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Prefix in-'
+    pattern: '^in'
+    icon: prefix
+
+words:
+  - word: inactive
+    difficulty: 3
+    sentence: The robot stays inactive until we press this button.
+  - word: incorrect
+    difficulty: 3
+    sentence: I rubbed out the incorrect answer.
+  - word: inaccurate
+    difficulty: 3
+    sentence: The inaccurate map led us to the wrong gate.
+  - word: insecure
+    difficulty: 3
+    sentence: The insecure lid fell off the box.
+  - word: indefinite
+    difficulty: 3
+    sentence: The outdoor club closed for an indefinite period.
+  - word: incomplete
+    difficulty: 3
+    sentence: My puzzle is incomplete without the final piece.
+  - word: infinite
+    difficulty: 3
+    sentence: The stars seemed to stretch into infinite space.
+  - word: inedible
+    difficulty: 3
+    sentence: The plastic fruit on display is inedible.
+  - word: inability
+    difficulty: 3
+    sentence: His inability to swim did not stop him learning.
+  - word: indecisive
+    difficulty: 3
+    sentence: I felt indecisive about which game to choose.

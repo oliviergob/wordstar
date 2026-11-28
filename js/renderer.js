@@ -160,7 +160,7 @@ const Renderer = (() => {
     fallingItems.forEach(item => {
       /* Missed items are replaced by shatter particles — don't double-draw */
       if (item.missed) return;
-      _drawFallingItem(item, activeItem && item.word.id === activeItem.word.id, settings, letterCombo);
+      _drawFallingItem(item, activeItem && item.word.id === activeItem.word.id, settings, letterCombo, typingState);
     });
 
     _updateAndDrawParticles();
@@ -272,7 +272,7 @@ const Renderer = (() => {
   }
 
   /* ── Falling item ──────────────────────────── */
-  function _drawFallingItem(item, isActive, settings, streak = 0) {
+  function _drawFallingItem(item, isActive, settings, streak = 0, typingState = null) {
     const { word, x, y, img, shakeOffset, freezeTimer } = item;
     const size   = word.imageSize || 200;
     const cx     = x + shakeOffset;
@@ -291,6 +291,10 @@ const Renderer = (() => {
       else                 { ctx.shadowColor = '#ffffff'; ctx.shadowBlur = 72; }
     }
 
+    if (word.spellingCard) {
+      _drawWordCard(word.word, word.spellingCard, cx, y, size,
+        isActive ? typingState?.cursorIndex || 0 : 0, false);
+    } else
     if (img) {
       ctx.drawImage(img, cx - size / 2, y, size, size);
     } else {
@@ -303,8 +307,8 @@ const Renderer = (() => {
 
     ctx.shadowBlur = 0;
 
-    /* Ice overlay during freeze */
-    if (frozen) {
+    /* Picture-only ice overlay; spelling cards retain their readable border glow. */
+    if (frozen && !word.spellingCard) {
       const alpha = Math.min(0.45, freezeTimer / 500 * 0.45);
       ctx.fillStyle = `rgba(180,230,255,${alpha})`;
       ctx.fillRect(cx - size / 2, y, size, size);
@@ -328,6 +332,63 @@ const Renderer = (() => {
   }
 
   /* ── Input strip (canvas-wide free-text box) ── */
+  /* Reveal spellings only during teaching; play and recall use an audio cue. */
+  function _drawWordCard(word, rule, cx, y, size, typed = 0, reveal = true) {
+    ctx.save();
+    const width = reveal ? size * 1.7 : Math.min(W - 64, size * 3.1);
+    ctx.fillStyle = '#172b49';
+    _roundRect(cx - width / 2, y, width, size, 18); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#7ed6ff';
+    ctx.lineWidth = 2;
+    _roundRect(cx - width / 2, y, width, size, 18); ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f1f5ff';
+    ctx.font = `${size * 0.30}px serif`;
+    ctx.fillText('🦊', cx, y + size * 0.28);
+
+    if (!reveal) {
+      const gap = 4;
+      const slotW = Math.min(48, (width - 32 - gap * (word.length - 1)) / word.length);
+      const slotH = Math.min(62, slotW * 1.35);
+      const totalW = word.length * slotW + (word.length - 1) * gap;
+      const left = cx - totalW / 2;
+      const top = y + size * 0.57;
+      for (let i = 0; i < word.length; i++) {
+        const x = left + i * (slotW + gap);
+        const completed = i < typed;
+        ctx.fillStyle = completed ? '#25523f' : 'rgba(255,255,255,0.06)';
+        ctx.strokeStyle = completed ? '#8eedad' : '#7ed6ff';
+        ctx.lineWidth = 1.5;
+        _roundRect(x, top, slotW, slotH, 4); ctx.fill(); ctx.stroke();
+        if (completed) {
+          ctx.font = `bold ${slotW * 0.85}px monospace`;
+          ctx.fillStyle = '#8eedad';
+          ctx.fillText(word[i], x + slotW / 2, top + slotH / 2);
+        }
+      }
+      ctx.restore();
+      return;
+    }
+    let fontSize = size * 0.22;
+    ctx.font = `bold ${fontSize}px monospace`;
+    const measured = ctx.measureText(word).width;
+    if (measured > width - 32) fontSize *= (width - 32) / measured;
+    ctx.font = `bold ${fontSize}px monospace`;
+    const letterW = ctx.measureText('m').width;
+    const left = cx - word.length * letterW / 2;
+    let match = null;
+    try { match = rule.pattern ? new RegExp(rule.pattern).exec(word) : null; } catch {}
+    for (let i = 0; i < word.length; i++) {
+      const highlighted = match && i >= match.index && i < match.index + match[0].length;
+      const x = left + i * letterW;
+      ctx.fillStyle = i < typed ? '#8eedad' : highlighted ? '#ffd447' : '#f1f5ff';
+      ctx.fillText(reveal || i < typed ? word[i] : '·', x + letterW / 2, y + size * 0.65);
+      if (highlighted) ctx.fillRect(x + 1, y + size * 0.81, letterW - 2, 3);
+    }
+    ctx.restore();
+  }
   function stripPushActive(word) {
     /* Any lingering 'active' (shouldn't happen; defensive) → mark miss */
     _stripEntries.forEach(e => { if (e.state === 'active') e.state = 'miss'; });
@@ -520,6 +581,13 @@ const Renderer = (() => {
     const imgSize = 320;
     const imgX    = cardX + (cardW - imgSize) / 2;
     const imgY    = cardY + 40;
+    if (sc.spellingCard) {
+      ctx.font = '100px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff';
+      ctx.fillText('🦊', W / 2, imgY + imgSize / 2);
+    } else
     if (img) {
       ctx.drawImage(img, imgX, imgY, imgSize, imgSize);
     } else if (emoji) {
@@ -529,10 +597,6 @@ const Renderer = (() => {
       ctx.fillStyle = '#fff';
       ctx.fillText(emoji, imgX + imgSize / 2, imgY + imgSize / 2);
     }
-
-    /* Syllable label row (e.g. "straw · ber · ry") */
-    const syllableY = cardY + 420;
-    _drawSyllableLabels(syllables, syllableIndex, phase, syllableY, cardW);
 
     /* Letter slots — grouped by syllable, auto-scale to fit card width */
     _drawLetterSlots(
@@ -548,8 +612,7 @@ const Renderer = (() => {
     ctx.textBaseline = 'middle';
     let helper;
     if (phase === 'intro')          helper = 'Listen…';
-    else if (phase === 'syllables') helper = 'Listen to each syllable';
-    else if (phase === 'typing')    helper = 'Now type the word';
+    else if (phase === 'typing')    helper = 'Copy the word above';
     else                            helper = 'Great!';
     ctx.fillText(helper, W / 2, cardY + cardH - 90);
 
@@ -646,7 +709,7 @@ const Renderer = (() => {
     const startX = (W - totalW()) / 2;
     let x = startX;
     const isTyping   = phase === 'typing';
-    const showLetters = phase !== 'typing';  /* intro/syllables/done reveal letters */
+    const showLetters = true;  /* intro/syllables/done reveal letters */
 
     for (let i = 0; i < word.length; i++) {
       const letter = word[i];
@@ -663,7 +726,7 @@ const Renderer = (() => {
         const flashing = wrongFlashT > 0;
         border = flashing ? '#f44336' : '#7ed6ff';
         bg     = flashing ? 'rgba(244,67,54,0.25)' : 'rgba(126,214,255,0.18)';
-        textColor = 'transparent';
+        textColor = '#fff';
       } else if (inActiveSyl) {
         bg = 'rgba(126,214,255,0.22)'; border = '#7ed6ff'; textColor = '#e8e8f0';
       } else {
@@ -781,6 +844,10 @@ const Renderer = (() => {
 
   /* Shatter a falling item: 4×4 grid of image slices flying outward with rotation */
   function emitShatter(item) {
+    if (item.word.spellingCard) {
+      emitBurst(item.x, item.y + (item.word.imageSize || 200) / 2, 'letterHit');
+      return;
+    }
     const size = item.word.imageSize || 200;
     const cols = 4, rows = 4;
     const cx   = item.x, cy = item.y;

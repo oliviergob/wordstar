@@ -1,0 +1,41 @@
+meta:
+  id: year-6-term-1b-week-1
+  name: Week 1 - Words ending in -able
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Words ending in -able'
+    pattern: 'able$'
+    icon: spelling
+
+words:
+  - word: applicable
+    difficulty: 3
+    sentence: These rules are applicable to every player on our team.
+  - word: tolerable
+    difficulty: 3
+    sentence: The warm room became tolerable after we opened a window.
+  - word: operable
+    difficulty: 3
+    sentence: Our model railway was operable once we replaced the battery.
+  - word: considerable
+    difficulty: 3
+    sentence: Building the huge sandcastle took considerable effort.
+  - word: dependable
+    difficulty: 3
+    sentence: Our dependable classroom clock always shows the correct time.
+  - word: comfortable
+    difficulty: 3
+    sentence: The soft cushions made our reading corner comfortable.
+  - word: reasonable
+    difficulty: 3
+    sentence: We agreed on a reasonable time to finish the game.
+  - word: perishable
+    difficulty: 3
+    sentence: We put perishable food in the fridge after shopping.
+  - word: breakable
+    difficulty: 3
+    sentence: Please carry the breakable plates with both hands.
+  - word: fashionable
+    difficulty: 3
+    sentence: My brother wears a fashionable hat with bright stripes.

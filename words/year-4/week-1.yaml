@@ -1,0 +1,41 @@
+meta:
+  id: year-4-week-1
+  name: Week 1 - Words with /aw/ spelt with augh and au
+  icon: "📚"
+  default_image_size: 200
+  spelling_card:
+    label: 'Sound spelling'
+    pattern: 'augh|au'
+    icon: sound
+
+words:
+  - word: caught
+    difficulty: 2
+    sentence: I caught the ball with both hands.
+  - word: naughty
+    difficulty: 3
+    sentence: The naughty puppy ran off with my sock.
+  - word: taught
+    difficulty: 2
+    sentence: My teacher taught us a new song.
+  - word: daughter
+    difficulty: 3
+    sentence: Their daughter loves building colourful sandcastles.
+  - word: autumn
+    difficulty: 2
+    sentence: The leaves turn golden in autumn.
+  - word: clause
+    difficulty: 2
+    sentence: We added another clause to our sentence.
+  - word: cause
+    difficulty: 2
+    sentence: Too much rain can cause puddles.
+  - word: astronaut
+    difficulty: 3
+    sentence: The astronaut waved from the space station.
+  - word: applaud
+    difficulty: 3
+    sentence: We applaud when the school play ends.
+  - word: author
+    difficulty: 2
+    sentence: The author signed my favourite book.
