@@ -46,25 +46,17 @@ const RoundPreview = (() => {
         if (state.cancelled || state.skipAll) break;
         const word = words[index];
         renderWord(wordEl, word);
+        document.getElementById('preview-sentence').textContent = word.sentence || '';
         document.getElementById('preview-progress').textContent = `Word ${index + 1} of ${words.length}`;
         wordEl.classList.add('is-reading');
         Audio.prefetchWord(word);
         if (words[index + 1]) Audio.prefetchWord(words[index + 1]);
-        let timer;
-        let skipped = false;
-        const skip = new Promise(resolve => {
-          state.release = () => { skipped = true; clearTimeout(timer); resolve(); };
-        });
-        const started = performance.now();
-        await Promise.race([Audio.speakWord(word), skip]);
-        // Missing/muted clips still get a readable visual preview.
-        if (!skipped && !state.cancelled && !state.skipAll) {
-          await Promise.race([
-            new Promise(resolve => { timer = setTimeout(resolve, Math.max(500, 1000 - (performance.now() - started))); }),
-            skip,
-          ]);
-        }
-        clearTimeout(timer);
+        const replay = document.getElementById('preview-replay');
+        replay.onclick = () => { Audio.stopSpeech(); void Audio.speakWord(word); };
+        replay.disabled = !word.wordAudio;
+        next.hidden = index === words.length - 1;
+        void Audio.speakWord(word);
+        await new Promise(resolve => { state.release = resolve; });
         if (current === state) wordEl.classList.remove('is-reading');
         state.release = null;
       }
@@ -74,10 +66,11 @@ const RoundPreview = (() => {
         current = null;
         next.onclick = null;
         all.onclick = null;
+        document.getElementById('preview-replay').onclick = null;
         wordEl.classList.remove('is-reading');
       }
     }
   }
 
-  return { start, cancel };
+  return { start, cancel, renderWord };
 })();

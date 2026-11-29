@@ -1,10 +1,12 @@
-const CACHE = 'worddrop-v21';
+const CACHE = 'worddrop-v23';
 const ASSETS = [
   './',
   './index.html',
   './css/style.css',
   './js/audio.js',
   './js/records.js',
+  './js/profiles.js',
+  './users/profiles.example.yaml',
   './js/word-loader.js',
   './js/word-engine.js',
   './js/input.js',
@@ -51,6 +53,12 @@ self.addEventListener('fetch', e => {
   }
 
   const url = new URL(e.request.url);
+  // Local profile changes should not be hidden behind an old cached copy.
+  const profilesRoot = new URL('users/', self.registration.scope);
+  if (url.href.startsWith(profilesRoot.href)) {
+    e.respondWith(fetch(e.request).catch(() => new Response(null, {status:503})));
+    return;
+  }
   const audioRoot = new URL('words/audio/', self.registration.scope);
   if (url.href.startsWith(audioRoot.href) && url.pathname.endsWith('.mp3')) {
     e.respondWith((async () => {

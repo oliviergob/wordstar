@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "games": [
+    {
+      "id": "space-shooter",
+      "title": "Space Shooter",
+      "description": "Recharge your ship with spelling, then explore space.",
+      "controls": ["keyboard", "touch"],
+      "adapter": "iframe",
+      "protocolVersion": 1,
+      "entry": "games/polished-arcade-shooter/dist/index.html"
+    }
+  ]
+}

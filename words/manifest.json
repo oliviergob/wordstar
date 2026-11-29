@@ -1,4 +1,8 @@
 {
+  "type_labels": {
+    "year-4": "Year 4",
+    "year-6": "Year 6 – Term 1B (Autumn 2)"
+  },
   "packs": [
     {
       "id": "year-4-week-1",

@@ -1,0 +1,19 @@
+# Copy to profiles.yaml and set local learner names and year groups.
+# `avatar` is optional: set an emoji to fix a player's picture. Without it, the
+# picture is chosen from the ID and stays the same when players are added.
+users:
+  - id: learner-1
+    display_name: Learner 1
+    year_group: null
+    avatar: "🦊"
+    settings:
+      speed: gentle
+      playback_speed: 0.85
+      voice_enabled: true
+  - id: learner-2
+    display_name: Learner 2
+    year_group: null
+    settings:
+      speed: gentle
+      playback_speed: 0.85
+      voice_enabled: true

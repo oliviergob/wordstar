@@ -12,7 +12,7 @@ const Audio = (() => {
   function init(s) {
     settings = s;
 
-    if (typeof Howl !== 'undefined') {
+    if (typeof Howl !== 'undefined' && !successSound) {
       successSound = new Howl({ src: ['assets/sounds/success.mp3'], volume: 0.7, onloaderror: () => {} });
       failSound    = new Howl({ src: ['assets/sounds/fail.mp3'],    volume: 0.5, onloaderror: () => {} });
       bgm = new Howl({ src: ['assets/sounds/bgm.mp3'], loop: true, volume: 0.25, onloaderror: () => { bgm = null; } });

@@ -1,29 +1,54 @@
 const Renderer = (() => {
-  const W = 750, H = 1334;
+  /* The play field keeps its original coordinates; the on-screen keyboard is now
+     an HTML element below the canvas, so the canvas ends where the keyboard began. */
+  const W = 750, H = 1174;
   const HUD_H    = 120;
   const DANGER_Y = 980;
-  const KB_Y     = 1174;
-  const KB_H     = 160;
 
-  /* Input strip — single canvas-wide box sitting 12px above the keyboard */
+  /* Input strip — single canvas-wide box along the bottom of the canvas */
   const STRIP_H        = 96;
-  const STRIP_Y        = KB_Y - 12 - STRIP_H;
+  const STRIP_Y        = H - 12 - STRIP_H;
   const STRIP_MARGIN_X = 12;
   const SLOT_SPACING   = 260;  /* horizontal distance between word centers */
 
-  /* Keyboard layout */
+  /* Keyboard layout (HTML buttons) */
   const KB_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-  const KEY_W = 62, KEY_H = 44, KEY_GAP = 7;
 
-  /* Pause button hit area (canvas coords) */
-  const PAUSE_CX = W - 55, PAUSE_CY = HUD_H / 2, PAUSE_R = 28;
+  /* Canvas colours follow the page theme. */
+  const PALETTES = {
+    dark: {
+      bg: ['#1a1a2e', '#16213e', '#0f3460'], hud: 'rgba(0,0,0,0.35)', hudText: '#e8e8f0', streak: '#f5a623',
+      cardBg: '#172b49', cardStroke: '#7ed6ff', cardText: '#f1f5ff', pattern: '#ffd447',
+      typedBg: '#25523f', typedText: '#8eedad', slotBg: 'rgba(255,255,255,0.06)',
+      stripBg: 'rgba(8,10,22,0.85)', stripStroke: 'rgba(126,214,255,0.22)', stripText: '#ffffff',
+      stripOk: '#6ed86a', stripMiss: '#f47272', stripWrong: '#ff6b6b', caret: '#7ed6ff',
+      dim: 'rgba(0,0,0,0.78)', reviewBg: 'rgba(26,74,122,0.96)', reviewStroke: 'rgba(126,214,255,0.45)',
+      helper: 'rgba(255,255,255,0.75)', slotIdleBg: 'rgba(255,255,255,0.06)', slotIdleBorder: 'rgba(255,255,255,0.18)',
+      slotText: 'rgba(232,232,240,0.7)', slotActiveText: '#fff', slotActive: '#7ed6ff',
+      syllable: 'rgba(232,232,240,0.55)', syllableDot: 'rgba(255,255,255,0.3)',
+      tierSeg: 'rgba(255,255,255,0.04)', tierLabel: 'rgba(255,255,255,0.35)', bannerOutline: null, emoji: '#fff',
+    },
+    light: {
+      bg: ['#fffdf6', '#f6f4ec', '#e5eced'], hud: 'rgba(255,255,255,0.75)', hudText: '#1a1a2e', streak: '#9a5b00',
+      cardBg: '#ffffff', cardStroke: '#2a6f9e', cardText: '#1a1a2e', pattern: '#9a5b00',
+      typedBg: '#d7f2df', typedText: '#1f6b3a', slotBg: 'rgba(0,0,0,0.04)',
+      stripBg: 'rgba(255,255,255,0.94)', stripStroke: 'rgba(42,111,158,0.35)', stripText: '#1a1a2e',
+      stripOk: '#1f7a3a', stripMiss: '#b3261e', stripWrong: '#b3261e', caret: '#2a6f9e',
+      dim: 'rgba(20,30,50,0.55)', reviewBg: 'rgba(255,253,246,0.98)', reviewStroke: 'rgba(42,111,158,0.5)',
+      helper: '#48596b', slotIdleBg: 'rgba(0,0,0,0.04)', slotIdleBorder: 'rgba(0,0,0,0.22)',
+      slotText: '#33404f', slotActiveText: '#1a1a2e', slotActive: '#2a6f9e',
+      syllable: '#48596b', syllableDot: 'rgba(0,0,0,0.3)',
+      tierSeg: 'rgba(0,0,0,0.05)', tierLabel: 'rgba(0,0,0,0.45)', bannerOutline: 'rgba(0,0,0,0.55)', emoji: '#1a1a2e',
+    },
+  };
+  let pal = PALETTES.dark;
 
   let canvas, ctx;
   let _onVirtualKey = null;
-  let _onPause      = null;
-  let _onSkip       = null;
   let _showKeyboard = true;
   let _keyStates    = {}; /* letter → 'correct' | 'wrong' | null */
+  let _keyboardEl   = null;
+  const _keyButtons = {};
 
   /* Input-strip state */
   let _stripEntries  = [];  /* [{ word, typed, state, x, targetX, wrongFlashT }] */
@@ -63,93 +88,77 @@ const Renderer = (() => {
   }
 
   /* ── Init ──────────────────────────────────── */
-  function init(c, virtualKeyCallback, pauseCallback, skipCallback) {
+  function init(c, virtualKeyCallback, keyboardEl) {
     canvas        = c;
     ctx           = c.getContext('2d');
     _onVirtualKey = virtualKeyCallback;
-    _onPause      = pauseCallback;
-    _onSkip       = skipCallback;
-    canvas.addEventListener('pointerdown', _onCanvasPointer, { passive: false });
+    _keyboardEl   = keyboardEl || null;
+    _buildKeyboard();
   }
 
-  /* ── Canvas pointer → key / pause / skip ────── */
-  let _spelling      = false;
-  let _spellingPhase = null;
-
-  function _onCanvasPointer(e) {
-    e.preventDefault();
-    const rect   = canvas.getBoundingClientRect();
-    const scaleX = W / rect.width;
-    const scaleY = H / rect.height;
-    const cx = (e.clientX - rect.left) * scaleX;
-    const cy = (e.clientY - rect.top)  * scaleY;
-
-    /* Pause button (works in both states) */
-    const dx = cx - PAUSE_CX, dy = cy - PAUSE_CY;
-    if (dx * dx + dy * dy <= PAUSE_R * PAUSE_R) {
-      _onPause?.();
-      return;
-    }
-
-    /* During review typing, allow keyboard taps; taps elsewhere = skip-arm */
-    if (_spelling) {
-      if (_spellingPhase === 'typing' && _showKeyboard && cy >= KB_Y) {
-        const key = _hitTestKey(cx, cy);
-        if (key) { _onVirtualKey?.(key); return; }
+  /* ── On-screen keyboard (real buttons, full width) ── */
+  function _buildKeyboard() {
+    if (!_keyboardEl) return;
+    _keyboardEl.replaceChildren();
+    for (const row of KB_ROWS) {
+      const rowEl = document.createElement('div');
+      rowEl.className = 'kb-row';
+      for (const letter of row) {
+        const key = document.createElement('button');
+        key.type = 'button';
+        key.className = 'kb-key';
+        key.textContent = letter;
+        key.dataset.letter = letter;
+        /* Keep focus where it was so physical typing keeps working after a tap. */
+        key.addEventListener('pointerdown', event => event.preventDefault());
+        key.addEventListener('click', () => _onVirtualKey?.(letter));
+        _keyButtons[letter] = key;
+        rowEl.append(key);
       }
-      _onSkip?.();
-      return;
+      _keyboardEl.append(rowEl);
     }
-
-    /* Virtual keyboard */
-    if (!_showKeyboard || cy < KB_Y) return;
-    const key = _hitTestKey(cx, cy);
-    if (key) _onVirtualKey?.(key);
+    _keyboardEl.hidden = true;
   }
 
-  function _hitTestKey(cx, cy) {
-    for (let r = 0; r < KB_ROWS.length; r++) {
-      const row  = KB_ROWS[r];
-      const rowY = KB_Y + 12 + r * (KEY_H + KEY_GAP);
-      if (cy < rowY || cy > rowY + KEY_H) continue;
-      const totalW = row.length * KEY_W + (row.length - 1) * KEY_GAP;
-      const startX = (W - totalW) / 2;
-      for (let c = 0; c < row.length; c++) {
-        const kx = startX + c * (KEY_W + KEY_GAP);
-        if (cx >= kx && cx <= kx + KEY_W) return row[c];
-      }
-    }
-    return null;
+  function _syncKey(letter) {
+    const key = _keyButtons[letter];
+    if (!key) return;
+    key.classList.toggle('is-correct', _keyStates[letter] === 'correct');
+    key.classList.toggle('is-wrong', _keyStates[letter] === 'wrong');
+  }
+
+  function _setKeyboardShown(shown) {
+    if (_keyboardEl && _keyboardEl.hidden === shown) _keyboardEl.hidden = !shown;
   }
 
   /* ── Key highlight API ─────────────────────── */
   function highlightKey(letter, state) {
     _keyStates[letter] = state;
+    _syncKey(letter);
     if (state === 'wrong') {
-      setTimeout(() => { _keyStates[letter] = null; }, 320);
+      setTimeout(() => { _keyStates[letter] = null; _syncKey(letter); }, 320);
     }
   }
 
-  function resetKey(letter)  { _keyStates[letter] = null; }
-  function resetAllKeys()    { _keyStates = {}; }
-  function setKeyboardVisible(v) { _showKeyboard = v; }
+  function resetKey(letter)  { _keyStates[letter] = null; _syncKey(letter); }
+  function resetAllKeys()    { _keyStates = {}; Object.keys(_keyButtons).forEach(_syncKey); }
+  function setKeyboardVisible(v) { _showKeyboard = v; if (!v) _setKeyboardShown(false); }
 
   /* ── Main draw ─────────────────────────────── */
   function draw(state) {
     const {
       gameState, spellCtx,
       fallingItems, activeItem, typingState,
-      score, streak, letterCombo = 0, speedLabel,
+      score, streak, letterCombo = 0,
       settings, flashOverlay,
     } = state;
 
     const spelling = gameState === 'spelling';
-    _spelling      = spelling;
-    _spellingPhase = spellCtx?.phase || null;
+    pal = PALETTES[document.body.dataset.theme] || PALETTES.dark;
 
     ctx.clearRect(0, 0, W, H);
     _drawBackground();
-    _drawHUD(score, streak, letterCombo, speedLabel);
+    _drawHUD(score, streak, letterCombo);
     _drawDangerLine();
 
     /* Shake: applied only to the play-field layer, NOT HUD / strip / keyboard */
@@ -171,9 +180,8 @@ const Renderer = (() => {
     if (flashOverlay)           _drawFlash(flashOverlay.color, flashOverlay.alpha);
     if (spelling && spellCtx)   _drawSpellingCard(spellCtx);
 
-    /* Keyboard drawn last so it sits on top of the review card during typing */
-    const kbVisible = _showKeyboard && (!spelling || spellCtx?.phase === 'typing');
-    if (kbVisible) _drawKeyboard(typingState?.target);
+    /* Keyboard is hidden while the review card speaks the word, shown for copying it. */
+    _setKeyboardShown(_showKeyboard && (!spelling || spellCtx?.phase === 'typing'));
 
     /* Tier banner always on top (celebrates milestones even over keyboard) */
     _drawTierBanner();
@@ -182,29 +190,37 @@ const Renderer = (() => {
   /* ── Background ────────────────────────────── */
   function _drawBackground() {
     const grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0,   '#1a1a2e');
-    grad.addColorStop(0.5, '#16213e');
-    grad.addColorStop(1,   '#0f3460');
+    grad.addColorStop(0,   pal.bg[0]);
+    grad.addColorStop(0.5, pal.bg[1]);
+    grad.addColorStop(1,   pal.bg[2]);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
   }
 
   /* ── HUD ───────────────────────────────────── */
-  function _drawHUD(score, streak, letterCombo, speedLabel) {
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  function _drawHUD(score, streak, letterCombo) {
+    ctx.fillStyle = pal.hud;
     ctx.fillRect(0, 0, W, HUD_H);
 
     /* Score (left) */
     ctx.font = 'bold 36px system-ui';
-    ctx.fillStyle = '#e8e8f0';
+    ctx.fillStyle = pal.hudText;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(`${score}`, 24, HUD_H / 2);
 
-    /* Letter combo + multiplier (center, hero) */
+    /* Letter combo + multiplier (center), only while a combo is running */
     const tier  = _tierFromCombo(letterCombo);
     const style = TIER_STYLES[tier];
     if (letterCombo > 0) {
+      if (pal.bannerOutline) {
+        ctx.strokeStyle = pal.bannerOutline;
+        ctx.lineWidth = 4;
+        ctx.font = 'bold 52px system-ui'; ctx.textAlign = 'right';
+        ctx.strokeText(`⚡${letterCombo}`, W / 2 + 10, HUD_H / 2);
+        ctx.font = 'bold 32px system-ui'; ctx.textAlign = 'left';
+        ctx.strokeText(`×${tier}`, W / 2 + 22, HUD_H / 2 + 2);
+      }
       ctx.shadowColor = style.fill;
       ctx.shadowBlur  = 18;
       ctx.fillStyle   = style.fill;
@@ -215,40 +231,15 @@ const Renderer = (() => {
       ctx.textAlign   = 'left';
       ctx.fillText(`×${tier}`, W / 2 + 22, HUD_H / 2 + 2);
       ctx.shadowBlur  = 0;
-    } else {
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.font      = 'bold 36px system-ui';
-      ctx.textAlign = 'center';
-      ctx.fillText(`⚡ 0`, W / 2, HUD_H / 2);
     }
 
-    /* Word streak (small, right of center) */
+    /* Word streak (right) */
     if (streak > 1) {
-      ctx.font      = 'bold 24px system-ui';
-      ctx.fillStyle = '#f5a623';
-      ctx.textAlign = 'left';
-      ctx.fillText(`🔥${streak}`, W - 200, HUD_H / 2 - 14);
+      ctx.font      = 'bold 32px system-ui';
+      ctx.fillStyle = pal.streak;
+      ctx.textAlign = 'right';
+      ctx.fillText(`🔥${streak}`, W - 24, HUD_H / 2);
     }
-
-    /* Speed label (small, below word streak) */
-    ctx.font      = '16px system-ui';
-    ctx.fillStyle = '#8888aa';
-    ctx.textAlign = 'left';
-    ctx.fillText(speedLabel || '', W - 200, HUD_H / 2 + 22);
-
-    /* Pause button */
-    ctx.beginPath();
-    ctx.arc(PAUSE_CX, PAUSE_CY, PAUSE_R, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    /* Pause icon (two bars) */
-    ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    ctx.fillRect(PAUSE_CX - 10, PAUSE_CY - 11, 7, 22);
-    ctx.fillRect(PAUSE_CX + 3,  PAUSE_CY - 11, 7, 22);
 
     ctx.textBaseline = 'alphabetic';
   }
@@ -301,7 +292,7 @@ const Renderer = (() => {
       ctx.font = `${size * 0.85}px serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = pal.emoji;
       ctx.fillText(word.emoji, cx, y);
     }
 
@@ -336,17 +327,17 @@ const Renderer = (() => {
   function _drawWordCard(word, rule, cx, y, size, typed = 0, reveal = true) {
     ctx.save();
     const width = reveal ? size * 1.7 : Math.min(W - 64, size * 3.1);
-    ctx.fillStyle = '#172b49';
+    ctx.fillStyle = pal.cardBg;
     _roundRect(cx - width / 2, y, width, size, 18); ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#7ed6ff';
+    ctx.strokeStyle = pal.cardStroke;
     ctx.lineWidth = 2;
     _roundRect(cx - width / 2, y, width, size, 18); ctx.stroke();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#f1f5ff';
+    ctx.fillStyle = pal.cardText;
     ctx.font = `${size * 0.30}px serif`;
-    ctx.fillText('🦊', cx, y + size * 0.28);
+    ctx.fillText('🎧', cx, y + size * 0.28);
 
     if (!reveal) {
       const gap = 4;
@@ -358,13 +349,13 @@ const Renderer = (() => {
       for (let i = 0; i < word.length; i++) {
         const x = left + i * (slotW + gap);
         const completed = i < typed;
-        ctx.fillStyle = completed ? '#25523f' : 'rgba(255,255,255,0.06)';
-        ctx.strokeStyle = completed ? '#8eedad' : '#7ed6ff';
+        ctx.fillStyle = completed ? pal.typedBg : pal.slotBg;
+        ctx.strokeStyle = completed ? pal.typedText : pal.cardStroke;
         ctx.lineWidth = 1.5;
         _roundRect(x, top, slotW, slotH, 4); ctx.fill(); ctx.stroke();
         if (completed) {
           ctx.font = `bold ${slotW * 0.85}px monospace`;
-          ctx.fillStyle = '#8eedad';
+          ctx.fillStyle = pal.typedText;
           ctx.fillText(word[i], x + slotW / 2, top + slotH / 2);
         }
       }
@@ -383,7 +374,7 @@ const Renderer = (() => {
     for (let i = 0; i < word.length; i++) {
       const highlighted = match && i >= match.index && i < match.index + match[0].length;
       const x = left + i * letterW;
-      ctx.fillStyle = i < typed ? '#8eedad' : highlighted ? '#ffd447' : '#f1f5ff';
+      ctx.fillStyle = i < typed ? pal.typedText : highlighted ? pal.pattern : pal.cardText;
       ctx.fillText(reveal || i < typed ? word[i] : '·', x + letterW / 2, y + size * 0.65);
       if (highlighted) ctx.fillRect(x + 1, y + size * 0.81, letterW - 2, 3);
     }
@@ -442,9 +433,9 @@ const Renderer = (() => {
     /* Strip background */
     const stripX = STRIP_MARGIN_X;
     const stripW = W - STRIP_MARGIN_X * 2;
-    ctx.fillStyle = 'rgba(8,10,22,0.85)';
+    ctx.fillStyle = pal.stripBg;
     _roundRect(stripX, STRIP_Y, stripW, STRIP_H, 16); ctx.fill();
-    ctx.strokeStyle = 'rgba(126,214,255,0.22)';
+    ctx.strokeStyle = pal.stripStroke;
     ctx.lineWidth = 1.5;
     _roundRect(stripX, STRIP_Y, stripW, STRIP_H, 16); ctx.stroke();
 
@@ -461,7 +452,8 @@ const Renderer = (() => {
 
     _stripEntries.forEach(e => {
       const isActive = e.state === 'active';
-      const display  = isActive ? e.typed : e.word;
+      /* Finished words carry a tick or cross as well as a colour. */
+      const display  = isActive ? e.typed : `${e.state === 'success' ? '✓' : '✗'} ${e.word}`;
 
       /* Auto-scale font to fit within slot */
       const maxW = SLOT_SPACING - 40;
@@ -477,11 +469,11 @@ const Renderer = (() => {
       /* Color by state (with wrong-flash override for active) */
       let color;
       if (isActive) {
-        color = e.wrongFlashT > 0 ? '#ff6b6b' : '#ffffff';
+        color = e.wrongFlashT > 0 ? pal.stripWrong : pal.stripText;
       } else if (e.state === 'success') {
-        color = '#6ed86a';
+        color = pal.stripOk;
       } else {
-        color = '#f47272';
+        color = pal.stripMiss;
       }
 
       /* Fade older done entries as they drift left of center */
@@ -501,7 +493,7 @@ const Renderer = (() => {
       if (isActive && caretBlinkOn) {
         const caretX = e.x + textW / 2 + (display ? 6 : 0);
         const h      = size * 0.9;
-        ctx.fillStyle = '#7ed6ff';
+        ctx.fillStyle = pal.caret;
         ctx.fillRect(caretX, centerY - h / 2, 3, h);
       }
 
@@ -512,68 +504,21 @@ const Renderer = (() => {
     ctx.textBaseline = 'alphabetic';
   }
 
-  /* ── Virtual keyboard (drawn on canvas) ────── */
-  function _drawKeyboard(typingTarget) {
-    /* Background strip */
-    ctx.fillStyle = 'rgba(8,10,22,0.92)';
-    ctx.fillRect(0, KB_Y, W, KB_H);
-
-    /* Separator line */
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, KB_Y); ctx.lineTo(W, KB_Y);
-    ctx.stroke();
-
-    KB_ROWS.forEach((row, r) => {
-      const totalW = row.length * KEY_W + (row.length - 1) * KEY_GAP;
-      const startX = (W - totalW) / 2;
-      const keyY   = KB_Y + 12 + r * (KEY_H + KEY_GAP);
-
-      [...row].forEach((letter, c) => {
-        const kx    = startX + c * (KEY_W + KEY_GAP);
-        const state = _keyStates[letter];
-
-        /* Key background */
-        let bg     = 'rgba(255,255,255,0.08)';
-        let fgColor = '#e8e8f0';
-        if (state === 'correct') { bg = '#4caf50'; fgColor = '#fff'; }
-        if (state === 'wrong')   { bg = '#f44336'; fgColor = '#fff'; }
-
-        ctx.fillStyle = bg;
-        _roundRect(kx, keyY, KEY_W, KEY_H, 7); ctx.fill();
-
-        ctx.strokeStyle = 'rgba(255,255,255,0.13)';
-        ctx.lineWidth = 1;
-        _roundRect(kx, keyY, KEY_W, KEY_H, 7); ctx.stroke();
-
-        /* Letter (lowercase — no shift needed, case-insensitive input) */
-        ctx.font = `600 18px system-ui`;
-        ctx.fillStyle = fgColor;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(letter, kx + KEY_W / 2, keyY + KEY_H / 2);
-      });
-    });
-
-    ctx.textBaseline = 'alphabetic';
-  }
-
   /* ── Review card (after miss) ──────────────── */
   function _drawSpellingCard(sc) {
     const { word, img, emoji, syllables, phase, syllableIndex, typedIndex, wrongFlashT } = sc;
 
     /* Full-screen dim */
-    ctx.fillStyle = 'rgba(0,0,0,0.78)';
+    ctx.fillStyle = pal.dim;
     ctx.fillRect(0, 0, W, H);
 
     /* Card */
     const cardW = 660, cardH = 900;
     const cardX = (W - cardW) / 2;
     const cardY = 120;
-    ctx.fillStyle = 'rgba(26,74,122,0.96)';
+    ctx.fillStyle = pal.reviewBg;
     _roundRect(cardX, cardY, cardW, cardH, 24); ctx.fill();
-    ctx.strokeStyle = 'rgba(126,214,255,0.45)';
+    ctx.strokeStyle = pal.reviewStroke;
     ctx.lineWidth = 2;
     _roundRect(cardX, cardY, cardW, cardH, 24); ctx.stroke();
 
@@ -585,8 +530,8 @@ const Renderer = (() => {
       ctx.font = '100px serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#fff';
-      ctx.fillText('🦊', W / 2, imgY + imgSize / 2);
+      ctx.fillStyle = pal.emoji;
+      ctx.fillText('🎧', W / 2, imgY + imgSize / 2);
     } else
     if (img) {
       ctx.drawImage(img, imgX, imgY, imgSize, imgSize);
@@ -594,7 +539,7 @@ const Renderer = (() => {
       ctx.font = `${imgSize * 0.85}px serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = pal.emoji;
       ctx.fillText(emoji, imgX + imgSize / 2, imgY + imgSize / 2);
     }
 
@@ -605,24 +550,16 @@ const Renderer = (() => {
       cardY + 520, cardW,
     );
 
-    /* Helper text */
-    ctx.font = '20px system-ui';
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    /* Helper text (skipping is the "Move on" button above the canvas) */
+    ctx.font = '26px system-ui';
+    ctx.fillStyle = pal.helper;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     let helper;
     if (phase === 'intro')          helper = 'Listen…';
     else if (phase === 'typing')    helper = 'Copy the word above';
     else                            helper = 'Great!';
-    ctx.fillText(helper, W / 2, cardY + cardH - 90);
-
-    /* Skip hint (two-tap) */
-    ctx.font = sc.skipArmed ? 'bold 20px system-ui' : '18px system-ui';
-    ctx.fillStyle = sc.skipArmed ? '#f5a623' : 'rgba(255,255,255,0.35)';
-    ctx.fillText(
-      sc.skipArmed ? 'Tap again to skip' : 'Tap outside keyboard twice to skip',
-      W / 2, cardY + cardH - 50
-    );
+    ctx.fillText(helper, W / 2, cardY + cardH - 80);
 
     ctx.textBaseline = 'alphabetic';
   }
@@ -656,11 +593,11 @@ const Renderer = (() => {
       const w = ctx.measureText(s).width;
       const active = phase === 'syllables' && i === syllableIndex;
       if (active) {
-        ctx.fillStyle   = '#7ed6ff';
-        ctx.shadowColor = '#7ed6ff';
+        ctx.fillStyle   = pal.slotActive;
+        ctx.shadowColor = pal.slotActive;
         ctx.shadowBlur  = 22;
       } else {
-        ctx.fillStyle = 'rgba(232,232,240,0.55)';
+        ctx.fillStyle = pal.syllable;
       }
       ctx.fillText(s, x + w / 2, y);
       ctx.shadowBlur = 0;
@@ -668,7 +605,7 @@ const Renderer = (() => {
       /* Separator dot between syllables */
       if (i < syllables.length - 1) {
         const dotX = x + w + gap / 2;
-        ctx.fillStyle = 'rgba(255,255,255,0.3)';
+        ctx.fillStyle = pal.syllableDot;
         ctx.beginPath();
         ctx.arc(dotX, y, 3, 0, Math.PI * 2);
         ctx.fill();
@@ -724,14 +661,14 @@ const Renderer = (() => {
         bg = '#4caf50'; border = '#4caf50'; textColor = '#fff';
       } else if (isTyping && i === typedIndex) {
         const flashing = wrongFlashT > 0;
-        border = flashing ? '#f44336' : '#7ed6ff';
+        border = flashing ? '#f44336' : pal.slotActive;
         bg     = flashing ? 'rgba(244,67,54,0.25)' : 'rgba(126,214,255,0.18)';
-        textColor = '#fff';
+        textColor = pal.slotActiveText;
       } else if (inActiveSyl) {
-        bg = 'rgba(126,214,255,0.22)'; border = '#7ed6ff'; textColor = '#e8e8f0';
+        bg = 'rgba(126,214,255,0.22)'; border = pal.slotActive; textColor = pal.slotActiveText;
       } else {
-        bg = 'rgba(255,255,255,0.06)'; border = 'rgba(255,255,255,0.18)';
-        textColor = showLetters ? 'rgba(232,232,240,0.7)' : 'transparent';
+        bg = pal.slotIdleBg; border = pal.slotIdleBorder;
+        textColor = showLetters ? pal.slotText : 'transparent';
       }
 
       ctx.fillStyle = bg;
@@ -788,6 +725,7 @@ const Renderer = (() => {
   }
 
   function triggerShake(intensity, ms) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (intensity <= _shakeIntensity && _shakeTime > 0) return;
     _shakeIntensity = intensity;
     _shakeDuration  = ms;
@@ -821,6 +759,7 @@ const Renderer = (() => {
   };
 
   function emitBurst(x, y, presetName) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const p = BURST_PRESETS[presetName];
     if (!p) return;
     const count = p.count;
@@ -844,6 +783,7 @@ const Renderer = (() => {
 
   /* Shatter a falling item: 4×4 grid of image slices flying outward with rotation */
   function emitShatter(item) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (item.word.spellingCard) {
       emitBurst(item.x, item.y + (item.word.imageSize || 200) / 2, 'letterHit');
       return;
@@ -964,7 +904,7 @@ const Renderer = (() => {
       const segX  = barX + (i - 1) * (segW + gap);
       const style = TIER_STYLES[i];
       /* Segment background */
-      ctx.fillStyle = 'rgba(255,255,255,0.04)';
+      ctx.fillStyle = pal.tierSeg;
       _roundRect(segX, y, segW, h, r); ctx.fill();
       /* Outline */
       ctx.strokeStyle = style.dim;
@@ -988,7 +928,7 @@ const Renderer = (() => {
       ctx.font      = 'bold 10px system-ui';
       ctx.fillStyle = (fill >= 1 || (i === tier && progress > 0.4))
         ? 'rgba(0,0,0,0.55)'
-        : 'rgba(255,255,255,0.35)';
+        : pal.tierLabel;
       ctx.textAlign    = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`×${i}`, segX + segW / 2, y + h / 2);
@@ -998,6 +938,7 @@ const Renderer = (() => {
 
   /* ── Tier banner ("Nice!" / "Great!" / …) ─── */
   function triggerTierBanner(text, color) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     _tierBannerText  = text;
     _tierBannerTime  = 1100;
     _tierBannerColor = color || '#ffffff';
@@ -1018,6 +959,11 @@ const Renderer = (() => {
     ctx.font         = 'bold 110px system-ui';
     ctx.textAlign    = 'center';
     ctx.textBaseline = 'middle';
+    if (pal.bannerOutline) {
+      ctx.strokeStyle = pal.bannerOutline;
+      ctx.lineWidth = 8;
+      ctx.strokeText(_tierBannerText, 0, 0);
+    }
     ctx.shadowColor  = _tierBannerColor;
     ctx.shadowBlur   = 36;
     ctx.fillStyle    = _tierBannerColor;

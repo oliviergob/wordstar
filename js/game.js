@@ -31,6 +31,23 @@ const Game = (() => {
   let letterCombo  = 0;       /* letter-level combo, persists across words */
   let maxCombo     = 0;
   let sessionResults = [];
+  let sessionStartedAt = null;
+  let sessionActiveMs = 0;
+  let sessionSettings = {};
+  let sessionSaved = false;
+  let sessionEndReason = 'ended_early';
+  let profiles = [];
+  let packManifest = null;
+  let sessionId = null;
+  let adventureSession = false;
+  let adventureResult = null;
+  let selectedMode = 'spelling';
+  const byId = id => document.getElementById(id);
+  let blockStart = 0;
+  let sessionFinished = true;
+  let reviewPauseVersion = 0;
+  const adventure = () => typeof Adventure !== 'undefined' ? Adventure : null;
+  const wordLimit = () => adventureSession ? blockStart + Adventure.CONFIG.wordsPerBlock : SESSION_WORD_LIMIT;
 
   let lastTimestamp  = 0;
   let spawnTimer     = 0;
@@ -46,9 +63,6 @@ const Game = (() => {
   let spellCtx       = null;  /* see _reviewAfterMiss for shape */
   let spellSkip      = false;
   let _resolveTyping = null;  /* resolves the typing-phase Promise */
-  let _skipArmed     = false;
-  let _skipArmTimer  = null;
-  const SKIP_ARM_MS  = 1200;
 
   /* Preload pipeline: keep the next word ready so spawn is instant */
   let nextPrefetched = null;   /* { word, img } or null */
@@ -57,30 +71,64 @@ const Game = (() => {
 
   /* ── Boot ──────────────────────────────────── */
   async function boot() {
-    settings = Records.loadSettings();
+    settings = {...Records.DEFAULT_SETTINGS};
     Audio.init(settings);
     WordLoader.setGiphyKey(settings.giphyKey || '');
-    Renderer.init(document.getElementById('game-canvas'));
+    bindPracticeControls();
 
-    const manifest    = await WordLoader.loadManifest();
-    const customPacks = Records.loadCustomPacks();
+    packManifest = await WordLoader.loadManifest();
+    profiles = await Profiles.load();
 
     Renderer.init(
       document.getElementById('game-canvas'),
-      key => _onKey(key),               /* virtual keyboard tap */
-      () => pause(),                    /* pause button tap */
-      () => _skipSpell()                /* tap anywhere during spelling */
+      key => _onKey(key),               /* on-screen keyboard tap */
+      document.getElementById('onscreen-keyboard')
     );
     UI.init(settings, _onPackSelected, _onSettingsChanged);
-    await UI.buildPackList(manifest, customPacks);
-    Input.init(_onKey);
+    UI.buildUserPicker(profiles, _selectUser);
+    document.getElementById('btn-switch-user').onclick = _showUsers;
+    Input.init(_onKey, () => running);
+    adventure()?.init();
+    document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 
-    UI.showScreen('start');
+    UI.showScreen('users');
   }
 
   /* ── Pack selected ─────────────────────────── */
-  async function _onPackSelected(packMeta) {
+  async function _selectUser(profile) {
+    adventure()?.dispose();
+    packSelectionVersion++;
+    RoundPreview.cancel();
+    Audio.stopSpeech();
+    Audio.stopBGM();
+    currentPack = null;
+    wordList = [];
+    practiceQueue = null;
+    Records.selectUser(profile);
+    settings = Records.loadSettings();
+    Audio.init(settings);
+    UI.setSettings(settings);
+    WordLoader.setGiphyKey(settings.giphyKey || '');
+    await UI.configureUser(profile, packManifest);
+    UI.showScreen('start');
+  }
+
+  function _showUsers() {
+    if (!sessionFinished) { sessionEndReason = 'interrupted'; _saveSession(); sessionFinished = true; }
+    adventure()?.dispose();
+    running = false;
+    cancelAnimationFrame(rafId);
+    packSelectionVersion++;
+    RoundPreview.cancel();
+    Audio.stopSpeech();
+    Audio.stopBGM();
+    UI.buildUserPicker(profiles, _selectUser);
+    UI.showScreen('users');
+  }
+
+  async function _onPackSelected(packMeta, mode = 'spelling', names) {
+    adventure()?.dispose();
     const selection = ++packSelectionVersion;
     RoundPreview.cancel();
     running = false;
@@ -96,6 +144,12 @@ const Game = (() => {
     if (selection !== packSelectionVersion) return;
     practiceQueue = null;
     wordList    = WordLoader.parsePack(raw, packMeta.id);
+    if (names) {
+      wordList = wordList.filter(word => names.includes(word.word));
+      practiceQueue = wordList.slice();
+    }
+    if (!wordList.length) throw Error('Empty pack');
+    selectedMode = mode;
     currentPack = packMeta;
 
 
@@ -103,12 +157,20 @@ const Game = (() => {
     const turn     = Records.loadTurn();
     WordEngine.init(wordList, progress, turn);
 
-    const completed = await RoundPreview.start(wordList, packMeta.name);
+    const returning = !names && Records.loadSessions?.().some(session => session.packId === packMeta.id);
+    const completed = returning || await RoundPreview.start(wordList, packMeta.name);
     if (completed && selection === packSelectionVersion) _startSession();
   }
 
   /* ── Session ───────────────────────────────── */
   function _startSession() {
+    sessionId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    sessionFinished = false;
+    adventureSession = !practiceQueue && selectedMode === 'adventure';
+    byId('game-pause').hidden = adventureSession;
+    adventureResult = null;
+    blockStart = 0;
+    if (adventureSession) Adventure.begin(sessionId, settings);
     Audio.stopSpeech();
     fallingItems   = [];
     activeItem     = null;
@@ -119,6 +181,11 @@ const Game = (() => {
     letterCombo    = 0;
     maxCombo       = 0;
     sessionResults = [];
+    sessionStartedAt = new Date().toISOString();
+    sessionActiveMs = 0;
+    sessionSettings = {...settings};
+    sessionSaved = false;
+    sessionEndReason = 'ended_early';
     spawnTimer     = 0;
     nextWordDelay  = 0;
     flashOverlay   = null;
@@ -126,10 +193,13 @@ const Game = (() => {
     _prefetching   = false;
     _spawning      = false;
 
+    Renderer.clearParticles();
+    // Adventure opens with a flight; Adventure calls continueSpelling() when it ends.
+    if (adventureSession) return;
+
     UI.showScreen('game');
     Renderer.setKeyboardVisible(settings.showKeyboard);
     Renderer.stripReset();
-    Renderer.clearParticles();
     Audio.startBGM();
 
     running = true;
@@ -138,20 +208,31 @@ const Game = (() => {
     rafId = requestAnimationFrame(_loop);
   }
 
-  function endSession() {
+  function endSession(reason = 'ended_early') {
+    if (adventure()?.active) {
+      running = false;
+      cancelAnimationFrame(rafId);
+      Audio.stopSpeech(); Audio.stopBGM();
+      _cancelReview();
+      return Adventure.end(reason);
+    }
+    if (sessionFinished) return;
+    sessionFinished = true;
+    sessionEndReason = reason;
     packSelectionVersion++;
     RoundPreview.cancel();
     running = false;
     cancelAnimationFrame(rafId);
     Audio.stopBGM();
     Audio.stopSpeech();
+    _cancelReview();
     Renderer.setKeyboardVisible(false);
     _saveSession();
     _showSummary();
   }
 
   function restart() {
-    if (currentPack) _onPackSelected(currentPack);
+    if (currentPack) _onPackSelected(currentPack, selectedMode);
   }
 
   async function practise(names) {
@@ -168,7 +249,9 @@ const Game = (() => {
   }
 
   function pause() {
+    if (adventure()?.active && Adventure.phase !== 'spelling') { void Adventure.pause(); return; }
     if (!running) return;
+    reviewPauseVersion++;
     running = false;
     cancelAnimationFrame(rafId);
     Audio.stopBGM();
@@ -178,6 +261,8 @@ const Game = (() => {
   }
 
   function resume() {
+    if (adventure()?.resume()) return;
+    if (sessionFinished) return;
     if (running) return;
     UI.hideOverlay('pause');
     if (settings.bgmEnabled) Audio.startBGM();
@@ -190,13 +275,22 @@ const Game = (() => {
   /* ── Main loop ─────────────────────────────── */
   function _loop(ts) {
     if (!running) return;
-    const dt = Math.min((ts - lastTimestamp) / 1000, 0.1);
+    const elapsedMs = Math.max(0, ts - lastTimestamp);
+    sessionActiveMs += elapsedMs;
+    if (activeItem && !activeItem.missed) activeItem.activeMs = (activeItem.activeMs || 0) + elapsedMs;
+    const dt = Math.min(elapsedMs / 1000, 0.1);
     lastTimestamp = ts;
 
     /* All game-logic updates (spawn, fall, miss-detect, active-switch) pause during spelling */
     if (!isSpelling) {
-      if (!practiceQueue && sessionResults.length >= SESSION_WORD_LIMIT) {
-        endSession();
+      if (!practiceQueue && sessionResults.length >= wordLimit()) {
+        if (adventureSession) {
+          running = false; Audio.stopSpeech(); Audio.stopBGM();
+          Renderer.setKeyboardVisible(false);
+          void Adventure.blockComplete(sessionResults.length);
+          return;
+        }
+        endSession('completed');
         return;
       }
       const cfg = _speedCfg();
@@ -208,7 +302,7 @@ const Game = (() => {
       const liveCount = fallingItems.filter(i => !i.missed).length;
       const screenEmpty     = liveCount === 0;
       if (screenEmpty && practiceQueue && practiceQueue.length === 0 && !_spawning) {
-        endSession();
+        endSession('completed');
         return;
       }
       const intervalElapsed = spawnTimer >= cfg.spawnInterval;
@@ -272,7 +366,6 @@ const Game = (() => {
       activeItem,
       typingState,
       score, streak, letterCombo,
-      speedLabel: settings.speed?.toUpperCase(),
       settings,
       flashOverlay,
     });
@@ -284,7 +377,7 @@ const Game = (() => {
   async function _spawnWord() {
     if (_spawning) return;
     // Reserve slots for cards already falling, including faster multi-card modes.
-    if (!practiceQueue && sessionResults.length + fallingItems.filter(item => !item.missed).length >= SESSION_WORD_LIMIT) return;
+    if (!practiceQueue && sessionResults.length + fallingItems.filter(item => !item.missed).length >= wordLimit()) return;
     const selection = packSelectionVersion;
     _spawning = true;
     try {
@@ -303,7 +396,12 @@ const Game = (() => {
         img = await WordLoader.preloadImage(url);
       }
 
-      if (!running || selection !== packSelectionVersion) return;
+      if (selection !== packSelectionVersion || sessionFinished) return;
+      if (!running) {
+        if (practiceQueue) practiceQueue.unshift(word);
+        else nextPrefetched = {word,img};
+        return;
+      }
       const cfg = _speedCfg();
       const item = {
         word,
@@ -314,10 +412,11 @@ const Game = (() => {
         shakeOffset: 0,
         shakeTimer:  0,
         freezeTimer: 0,
-        waitingForSpeech: settings.speed === 'gentle',
+        waitingForSpeech: adventureSession || settings.speed === 'gentle',
         introVersion: 0,
         missed:      false,
         errorCount:  0,
+        activeMs: 0,
       };
       fallingItems.push(item);
 
@@ -346,6 +445,7 @@ const Game = (() => {
     if (practiceQueue) return;
     if (nextPrefetched || _prefetching) return;
     _prefetching = true;
+    const selection = packSelectionVersion;
     try {
       const word = WordEngine.selectNext();
       if (!word) return;
@@ -354,7 +454,7 @@ const Game = (() => {
         Audio.prefetchWord(word),
       ]);
       const img = await WordLoader.preloadImage(url);
-      nextPrefetched = { word, img };
+      if (selection === packSelectionVersion && !sessionFinished) nextPrefetched = { word, img };
     } finally {
       _prefetching = false;
     }
@@ -378,18 +478,29 @@ const Game = (() => {
     }
   }
 
+  function bindPracticeControls() {
+    byId('game-pause').onclick = pause;
+    byId('review-next').onclick = () => {
+      spellSkip = true;
+      Audio.stopSpeech();
+      _resolveTyping?.();
+    };
+    byId('falling-replay').onclick = () => {
+      const word = spellCtx?.wordObj || activeItem?.word;
+      if (word) Audio.speakExample(word);
+    };
+  }
+
   /* ── Key handler ───────────────────────────── */
   function _onKey(key) {
     if (!running) return;
+    if (key === 'ESCAPE') { pause(); return; }
     if (isSpelling) {
       if (spellCtx?.phase === 'typing') _reviewKey(key);
-      /* In intro/done phases, keys are ignored — tap outside keyboard to skip */
+      /* In intro/done phases, keys are ignored — the Move on button skips */
       return;
     }
-    if (key === 'ESCAPE') {
-      pause();
-      return;
-    }
+
     if (!activeItem || !typingState || activeItem.missed) return;
 
     const expected = typingState.target[typingState.cursorIndex];
@@ -422,6 +533,7 @@ const Game = (() => {
 
 
   function _onCorrectKey(letter) {
+    typingState.wrongFlashTimer = 0;
     typingState.typed += letter;
     typingState.cursorIndex++;
     Renderer.highlightKey(letter.toLowerCase(), 'correct');
@@ -459,14 +571,14 @@ const Game = (() => {
     typingState.errorCount++;
     activeItem.errorCount++;
     typingState.wrongFlashTimer = 500;
-    activeItem.shakeTimer = 400;
+    activeItem.shakeTimer = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400;
     Renderer.stripWrongFlash();
     Renderer.highlightKey(
       typingState.target[typingState.cursorIndex].toLowerCase(),
       'wrong'
     );
     _setFlash('rgba(244,67,54,0.3)', 0.3);
-    if (settings.speed === 'gentle') {
+    if (adventureSession || settings.speed === 'gentle') {
       activeItem.freezeTimer = Math.max(activeItem.freezeTimer, 500);
     }
     // Keep the introductory sentence intact if a key is pressed while listening.
@@ -499,14 +611,15 @@ const Game = (() => {
     ) * diffMult);
     score += Math.max(0, pts);
 
-    sessionResults.push({ word: item.word.word, success: true, errors: item.errorCount });
+    sessionResults.push({ word: item.word.word, success: true, errors: item.errorCount, elapsedMs: Math.round(item.activeMs || 0), endedAt: new Date().toISOString() });
     WordEngine.recordResult(item.word, item.errorCount, true);
+    checkpoint();
     Renderer.stripResolveActive('success');
 
     /* Juice: celebrate — confetti burst, plus combo-scaled shake */
     const size = item.word.imageSize || 200;
     Renderer.emitBurst(item.x, item.y + size / 2, 'wordSuccess');
-    if (streak >= 3)  Renderer.emitBurst(item.x, item.y + size / 2, 'comboPulse');
+    if (streak >= 3) Renderer.emitBurst(item.x, item.y + size / 2, 'comboPulse');
     if (streak >= 5)  Renderer.triggerShake(6,  180);
     if (streak >= 10) Renderer.triggerShake(10, 260);
 
@@ -516,7 +629,7 @@ const Game = (() => {
     Audio.playSuccess();
 
     /* Gentle mode leaves a short breathing space before the next card. */
-    nextWordDelay = settings.speed === 'gentle' ? 200 : 0;
+    nextWordDelay = adventureSession || settings.speed === 'gentle' ? 200 : 0;
     const live = fallingItems.filter(i => !i.missed);
     _switchActive(live.sort((a, b) => b.y - a.y)[0] || null);
     spawnTimer = 0;
@@ -529,8 +642,9 @@ const Game = (() => {
     const target = Math.max(1, t - 2);
     letterCombo = TIER_THRESHOLDS[target - 1];
 
-    sessionResults.push({ word: item.word.word, success: false, errors: item.errorCount });
+    sessionResults.push({ word: item.word.word, success: false, errors: item.errorCount, elapsedMs: Math.round(item.activeMs || 0), endedAt: new Date().toISOString() });
     WordEngine.recordResult(item.word, item.errorCount, false);
+    checkpoint(true);
     if (!practiceQueue) WordEngine.requeueMissed(item.word);
     Renderer.stripResolveActive('miss');
 
@@ -544,6 +658,7 @@ const Game = (() => {
       await _reviewAfterMiss(item);
     }
 
+    if (adventureSession && !sessionFinished && Adventure.phase === 'spelling') Adventure.progress(sessionResults.length - blockStart);
     if (activeItem === item) {
       const live = fallingItems.filter(i => !i.missed && i !== item);
       _switchActive(live.sort((a, b) => b.y - a.y)[0] || null);
@@ -552,9 +667,24 @@ const Game = (() => {
 
   /* Review after miss: listen to the whole word, then copy its visible letters. */
   async function _reviewAfterMiss(item) {
+    const selection = packSelectionVersion;
+    const cancelled = () => selection !== packSelectionVersion || sessionFinished;
+    const waitForResume = async () => {
+      while (!running && !cancelled()) await _sleep(50);
+      return !cancelled();
+    };
+    const reviewSpeech = async example => {
+      do {
+        if (!await waitForResume()) return;
+        const pauseVersion = reviewPauseVersion;
+        await (example ? Audio.speakExample(item.word) : Audio.speakWord(item.word));
+        if (pauseVersion === reviewPauseVersion) return;
+      } while (!cancelled() && !spellSkip);
+    };
     const word      = item.word.word;
     const syllables = [word];
 
+    if (byId('review-next')) byId('review-next').hidden = false;
     isSpelling = true;
     spellSkip  = false;
     spellCtx   = {
@@ -572,10 +702,13 @@ const Game = (() => {
 
     /* Intro */
     await _sleep(300);
+    if (!await waitForResume()) return;
     if (spellSkip) return _endSpell();
-    await Audio.speakExample(item.word);
+    await reviewSpeech(true);
+    if (cancelled()) return;
     if (spellSkip) return _endSpell();
     await _sleep(250);
+    if (!await waitForResume()) return;
     if (spellSkip) return _endSpell();
 
     /* Forced retype — wait until player has typed the whole word (or skipped) */
@@ -583,72 +716,101 @@ const Game = (() => {
     spellCtx.typedIndex = 0;
     Renderer.resetAllKeys();
     await new Promise(resolve => { _resolveTyping = resolve; });
+    if (cancelled()) return;
     _resolveTyping = null;
     if (spellSkip) return _endSpell();
 
     /* Done */
     spellCtx.phase = 'done';
     await _sleep(120);
-    await Audio.speakWord(item.word);
+    if (!await waitForResume()) return;
+    await reviewSpeech(false);
+    if (cancelled()) return;
     if (spellSkip) return _endSpell();
     await _sleep(400);
+    if (!await waitForResume()) return;
 
     _endSpell();
   }
 
   function _endSpell() {
+    if (byId('review-next')) byId('review-next').hidden = true;
     isSpelling    = false;
     spellCtx      = null;
     _resolveTyping = null;
-    _skipArmed    = false;
-    clearTimeout(_skipArmTimer);
     lastTimestamp = performance.now();  /* avoid dt spike next frame */
-  }
-
-  /* Two-tap skip: first tap arms, second tap (within SKIP_ARM_MS) actually skips.
-     Prevents accidental dismissal of the learning card. */
-  function _skipSpell() {
-    if (!isSpelling) return;
-    if (!_skipArmed) {
-      _skipArmed = true;
-      if (spellCtx) spellCtx.skipArmed = true;
-      clearTimeout(_skipArmTimer);
-      _skipArmTimer = setTimeout(() => {
-        _skipArmed = false;
-        if (spellCtx) spellCtx.skipArmed = false;
-      }, SKIP_ARM_MS);
-      return;
-    }
-    _skipArmed = false;
-    clearTimeout(_skipArmTimer);
-    spellSkip = true;
-    Audio.stopSpeech();
-    _resolveTyping?.();
   }
 
   function _sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
+  function _cancelReview() {
+    spellSkip = true;
+    _resolveTyping?.();
+    _endSpell();
+  }
+
+  function checkpoint(reviewPending = false) {
+    if (!adventureSession || sessionFinished) return;
+    sessionSaved = false;
+    _saveSession('interrupted');
+    Adventure.progress(sessionResults.length - blockStart - (isSpelling || reviewPending ? 1 : 0));
+  }
+
+  function continueSpelling() {
+    if (!Adventure.active || sessionFinished) return;
+    blockStart = sessionResults.length;
+    fallingItems = []; activeItem = null; typingState = null;
+    spawnTimer = nextWordDelay = 0;
+    Renderer.stripReset();
+    Renderer.setKeyboardVisible(settings.showKeyboard);
+    UI.showScreen('game');
+    running = true; lastTimestamp = performance.now();
+    _spawnWord(); rafId = requestAnimationFrame(_loop);
+    checkpoint();
+    window.focus();
+  }
+
+  function finishAdventure(reason, result) {
+    adventureResult = result;
+    sessionSaved = false;
+    UI.hideOverlay('pause');
+    endSession(reason);
+  }
+
   /* ── Flash helper ──────────────────────────── */
   function _setFlash(color, duration) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     flashOverlay = { color, alpha: 1 };
     flashTimer = duration;
   }
 
   /* ── Speed config ──────────────────────────── */
   function _speedCfg() {
+    if (adventureSession) return SPEED_CONFIGS.gentle;
     return SPEED_CONFIGS[settings.speed] || SPEED_CONFIGS.gentle;
   }
 
   /* ── Session save & summary ────────────────── */
-  function _saveSession() {
-    if (sessionResults.length === 0) return;
+  function _saveSession(checkpointReason) {
+    if (sessionResults.length === 0 || sessionSaved) return;
+    sessionSaved = true;
     const successes = sessionResults.filter(r => r.success).length;
     Records.saveSession({
-      id:           Date.now(),
-      date:         new Date().toISOString().slice(0, 10),
+      id:           sessionId,
+      schemaVersion: adventureSession ? 2 : 1,
+      userId: Records.getUser?.()?.id || null,
+      startedAt: sessionStartedAt,
+      endedAt: new Date().toISOString(),
+      type: adventureSession ? 'adventure' : practiceQueue ? 'practice' : 'regular',
+      endReason: checkpointReason || sessionEndReason,
+      ...(adventureSession ? { adventure: adventureResult || Adventure.snapshot() } : {}),
+      settings: sessionSettings,
+      attempts: sessionResults.map((result, index) => ({...result, order:index + 1})),
+      date:         Records.localDate ? Records.localDate() : new Date().toISOString().slice(0, 10),
       packId:       currentPack?.id || 'unknown',
       packName:     currentPack?.name || '',
-      duration:     Math.round((performance.now() - lastTimestamp) / 1000),
+      duration:     Math.round(sessionActiveMs / 1000),
+      activeDurationMs: Math.round(sessionActiveMs),
       wordsStudied: sessionResults.length,
       newWords:     [],
       reviewedWords: [],
@@ -668,12 +830,16 @@ const Game = (() => {
       maxStreak,
       wordResults:  sessionResults,
       words: wordList,
+      endReason: sessionEndReason,
+      adventure: adventureResult,
     });
   }
 
   /* ── Settings changed ──────────────────────── */
   function _onSettingsChanged(s) {
     settings = s;
+    adventure()?.updateSettings(s);
+    Audio.init(settings);
     WordLoader.setGiphyKey(s.giphyKey || '');
     Audio.updateVolume(s.volume ?? 0.8);
     Renderer.setKeyboardVisible(s.showKeyboard);
@@ -696,9 +862,16 @@ const Game = (() => {
     return 1;
   }
 
-  return { boot, endSession, restart, practise, pause, resume };
+  return { boot, endSession, restart, practise, pause, resume, continueSpelling, finishAdventure, checkpoint };
 })();
 
 /* ── Boot on load ──────────────────────────────── */
 window.Game = Game;
-window.addEventListener('DOMContentLoaded', () => Game.boot());
+window.addEventListener('DOMContentLoaded', () => Game.boot().catch(error => {
+  const message = document.getElementById('user-load-error');
+  message.textContent = `Could not start: ${error.message}`;
+  const retry = document.getElementById('retry-start');
+  retry.hidden = false;
+  retry.onclick = () => location.reload();
+  UI.showScreen('users');
+}));

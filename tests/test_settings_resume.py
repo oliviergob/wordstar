@@ -2,9 +2,10 @@
 from pathlib import Path
 import re
 from playwright.sync_api import sync_playwright
+from browser_support import launch_browser
 root = Path(__file__).resolve().parents[1]
 with sync_playwright() as p:
-    browser = p.chromium.launch(channel='msedge', headless=True)
+    browser = launch_browser(p, headless=True)
     page = browser.new_page()
     html = re.sub(r'<script.*?</script>', '', (root / 'index.html').read_text(encoding='utf-8'), flags=re.S)
     html = re.sub(r'<link[^>]+>', '', html)
@@ -28,7 +29,7 @@ with sync_playwright() as p:
     source = source.replace('return { boot,', """return { test: {
       setup() {
         settings = {speed:'gentle',ttsEnabled:true,ttsSpeed:0.85,volume:0.8,theme:'dark'};
-        running = true;
+        sessionFinished = false; running = true;
         fallingItems = [{word:{word:'cat'},y:0,speed:19.2,errorCount:0}];
         _switchActive(fallingItems[0]);
         UI.init(settings, () => {}, _onSettingsChanged);
@@ -46,6 +47,8 @@ with sync_playwright() as p:
     assert page.evaluate('Game.test.typed()') == ''
     assert not page.evaluate('Game.test.running()')
     page.locator('#btn-settings-close').click()
+    assert not page.evaluate('Game.test.running()')
+    page.locator('#btn-resume').click()
     assert page.evaluate('Game.test.running()')
     assert page.locator('#overlay-settings').evaluate("el => el.classList.contains('hidden')")
     assert page.evaluate('frames') == 1
@@ -54,16 +57,18 @@ with sync_playwright() as p:
     assert page.evaluate('draws') > 0
     page.evaluate("Game.test.key('c')")
     assert page.evaluate('Game.test.typed()') == 'c'
-    # Repeat the path and ensure one resume loop per close.
+    # Repeat the path and ensure only Keep playing resumes the loop.
     page.evaluate('Game.pause()')
     page.locator('#btn-pause-settings').click()
     count = page.evaluate('frames')
     page.locator('#btn-settings-close').click()
+    page.locator('#btn-resume').click()
     assert page.evaluate('frames') == count + 1
     # Home settings must never resume the paused game underneath.
     page.evaluate("Game.pause(); UI.hideOverlay('pause'); UI.showScreen('start');")
+    page.locator('#adult-home summary').click()
     page.locator('#btn-open-settings').click()
     page.locator('#btn-settings-close').click()
     assert not page.evaluate('Game.test.running()')
     browser.close()
-print('In-game Settings resumes rendering/input once; paused keys are ignored; Home Settings stays on Home.')
+print('Settings returns to Pause and Keep playing resumes once; paused keys are ignored; Home Settings stays on Home.')

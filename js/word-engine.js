@@ -90,7 +90,7 @@ const WordEngine = (() => {
 
     const rec = Records.getRecord(progress, wordObj.packId, wordObj.word);
     rec.letterErrors = (rec.letterErrors || 0) + errorCount;
-    Records.updateRecord(progress, rec, q, turn);
+    Records.updateRecord(progress, rec, q, turn, {success, errors: errorCount});
     turn = Records.incrementTurn();
   }
 

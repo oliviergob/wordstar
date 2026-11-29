@@ -1,0 +1,17 @@
+{
+  "name": "worddrop",
+  "private": true,
+  "scripts": {
+    "start": "node scripts/build.mjs --serve",
+    "dev": "node scripts/build.mjs --serve --allow-missing-audio",
+    "build": "node scripts/build.mjs",
+    "test:build": "node --test tests/build.test.mjs",
+    "test:adventure": "node --test tests/adventure.test.cjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "js-yaml": "4.3.2"
+  }
+}

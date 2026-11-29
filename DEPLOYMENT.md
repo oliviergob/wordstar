@@ -1,45 +1,60 @@
 # Deploying WordDrop
 
-WordDrop is a static site with no frontend build or runtime AWS dependency. Deploy
-HTML, CSS, JavaScript, YAML packs and generated MP3s together. Hosting must serve
+WordDrop deploys as one static site with independently built games and no runtime
+AWS dependency. Deploy the assembled public output, including generated MP3s. Hosting must serve
 these files at their requested paths rather than returning `index.html` for
 missing MP3 or JSON files.
 
 ## Prepare a publish directory
 
-First fill missing sentences and generate audio using the
-[Polly pipeline](pipelines/sentences/README.md). `words/audio/` is ignored by Git,
-so Git-based deployment alone does not contain the recordings. Include the MP3s
-and each pack's `manifest.json` in the published output.
-
-Use a fresh staging directory containing only public files. The following
-PowerShell example uses a unique directory under the ignored `generated/` tree:
+The supported release path is now:
 
 ```powershell
-$publishDir = Join-Path 'generated' ('site-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $publishDir | Out-Null
-$publicFiles = @('index.html', 'pwa-manifest.json', 'service-worker.js', 'css', 'js', 'words')
-foreach ($item in $publicFiles) {
-  Copy-Item -LiteralPath $item -Destination $publishDir -Recurse
-}
-if (Test-Path -LiteralPath 'assets') {
-  Copy-Item -LiteralPath 'assets' -Destination $publishDir -Recurse
-}
-python -m http.server 8000 --directory $publishDir
+npm run build                         # output: generated/site
+npm start                             # same build, then serves it at http://localhost:8000
 ```
 
-Verify the staged site at <http://localhost:8000>, then stop the server before
-publishing. Do not upload `.env`, `.venv`, `.git`, pipeline scripts, tests or other
-private tooling directories. Do not publish the working directory wholesale:
-Git ignore rules do not control which files a direct upload includes.
+Only Node 22+ is required. The build installs pinned dependencies on a fresh
+checkout, builds the shooter, validates audio text/file checksums, copies only
+public files and writes a catalogue pointing at a content-versioned game URL.
+It replaces a previous build in the same output directory; use
+`--output generated/<name>` to keep several. It refuses to overwrite a directory
+it did not create.
+The output includes the game's MIT licence. Neither its source repo nor local
+learner backups are published. The service worker remains unregistered.
+
+Recordings can be present locally under `words/audio/`, or restored from an HTTPS
+ZIP using the protected `WORDDROP_AUDIO_ARCHIVE_URL` environment variable (GitHub
+Actions secret of the same name). The ZIP must contain only `words/audio/**`
+paths, including each pack's manifest and MP3s. Packaging does not load `.env`.
+Production builds fail on missing, incomplete or stale recordings. Pull requests
+can build silently with `--allow-missing-audio`; this flag is for development.
+
+For a local recording archive:
+
+```powershell
+python scripts/archive_audio.py generated/worddrop-audio.zip
+```
+
+Upload that archive to your protected artifact location and configure its HTTPS
+download URL as the CI secret. Regenerate it whenever pack text or ordering changes.
+
+Recordings themselves are generated with the [Polly pipeline](pipelines/sentences/README.md)
+(Python, run only when pack text changes). `words/audio/` is ignored by Git, so
+Git-based deployment alone does not contain the recordings.
+
+Always upload the assembled output, never the working directory: Git ignore rules
+do not control which files a direct upload includes, and the repository holds
+`.env`, tooling and private learner backups.
 
 ## Cloudflare Pages
 
 For a direct upload with Node.js and Wrangler available:
 
 ```powershell
+npm run build
 npx wrangler login
-npx wrangler pages deploy $publishDir --project-name worddrop
+npx wrangler pages deploy generated/site --project-name worddrop
 ```
 
 Use your actual Pages project name. Follow Cloudflare's
@@ -47,22 +62,32 @@ Use your actual Pages project name. Follow Cloudflare's
 for project creation and authentication. The public staging directory is the
 upload input; Polly credentials are not part of it.
 
-### Existing GitHub workflow
+### GitHub workflow
 
-`.github/workflows/deploy.yml` currently deploys the repository root to the
-Cloudflare Pages project `worddrop` on pushes to `main`. It expects GitHub secrets
+`.github/workflows/deploy.yml` checks game types, lint, engine tests, controller
+tests and the assembled parent/iframe integration. It builds a public artifact and
+deploys `generated/site` to the Cloudflare Pages project `worddrop` on pushes to
+`main` (or manual dispatch on `main`). Pull requests check and build without deploying. It expects GitHub secrets
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 
-That workflow does **not** generate or restore ignored audio, and does not use the
-staging process above. A clean checkout therefore deploys without recordings.
-Before relying on it for releases with audio, update it to restore recordings
-from an artifact store or generate them with protected AWS credentials, then
-publish a public-only staging directory. Workflow changes have not been made as
-part of this documentation review.
+Set `WORDDROP_AUDIO_ARCHIVE_URL` before a production run; otherwise a clean CI
+checkout has no recordings and the release build fails. Keep the URL protected
+if it includes access tokens. The pipeline does not generate billable Polly audio.
+It retains the assembled release as a GitHub artifact for manual rollback.
 
 The same limitation applies to Cloudflare's Git integration: the build output must
 include audio supplied outside Git. See Cloudflare's
 [CI deployment guide](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/).
+
+## Local profiles
+
+The publish directory above includes only the generic profile example. Local
+`users/profiles.yaml` and exported per-user data are ignored by Git and excluded
+from that staging example. Never publish the entire `users/` directory: progress
+backups are private. For a deliberately shared local setup, supply a chosen
+`users/profiles.yaml` separately; its contents are readable by anyone who can
+access the site. The user picker is not authentication. Each browser stores its
+own learning data until a real sign-in/storage backend is added.
 
 ## Verify a deployment
 

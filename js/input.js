@@ -1,8 +1,10 @@
 const Input = (() => {
   let onKey = null;
 
-  function init(keyHandler) {
+  let acceptsKeys;
+  function init(keyHandler, active) {
     onKey = keyHandler;
+    acceptsKeys = active;
     window.addEventListener('keydown', _onPhysicalKey);
   }
 
@@ -12,7 +14,8 @@ const Input = (() => {
   }
 
   function _onPhysicalKey(e) {
-    if (!onKey) return;
+    if (!onKey || !acceptsKeys?.()) return;
+    if (e.key !== 'Escape' && e.target?.matches?.('input, textarea, select, [contenteditable=true]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape') { onKey('ESCAPE'); return; }
     if (e.key.length === 1 && /[a-zA-Z]/.test(e.key)) {

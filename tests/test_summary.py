@@ -2,9 +2,10 @@
 from pathlib import Path
 import re
 from playwright.sync_api import sync_playwright
+from browser_support import launch_browser
 root = Path(__file__).resolve().parents[1]
 with sync_playwright() as p:
-    browser = p.chromium.launch(channel='msedge', headless=True)
+    browser = launch_browser(p, headless=True)
     page = browser.new_page(viewport={'width': 390, 'height': 844})
     html = re.sub(r'<script.*?</script>', '', (root / 'index.html').read_text(encoding='utf-8'), flags=re.S)
     html = re.sub(r'<link[^>]+>', '', html)
@@ -37,9 +38,10 @@ with sync_playwright() as p:
         words: attempts.map(x => ({word:x.word,wordAudio:'/word.mp3',spellingCard:{pattern:'augh|au'}}))};
       UI.showSummary(result);
     }""")
+    page.locator('.summary-details summary').click()
     assert page.locator('#sum-accuracy').inner_text() == '4/5'
     assert page.locator('#sum-word-list .sum-word-item').count() == 5
-    assert page.locator('#sum-practice-list .practice-word').count() == 3
+    assert page.locator('#sum-practice-list .practice-word').count() == 1
     page.get_by_role('button', name='Hear naughty', exact=True).click()
     assert page.evaluate('heard') == 'naughty'
     page.locator('#btn-practise-words').click()
@@ -52,12 +54,14 @@ with sync_playwright() as p:
     page.screenshot(path=str(root / 'generated' / 'summary-mobile.png'), full_page=True)
     page.evaluate("UI.showSummary({score:0,maxStreak:0,wordResults:[]})")
     assert page.locator('#btn-practise-words').is_hidden()
+    page.locator('.summary-details summary').click()
     assert page.locator('#sum-accuracy').inner_text() == '0/0'
     page.evaluate("UI.showSummary({score:1,maxStreak:1,wordResults:[{word:'apple',success:true,errors:0}]})")
     assert 'Great spelling' in page.locator('#sum-practice-title').inner_text()
     assert page.locator('#btn-practise-words').is_hidden()
     # Separate realm with stubbed renderer; exercise actual practice start/end flow.
     game = browser.new_page()
+    game.set_content(html)
     game.evaluate("""() => {
       window.requestAnimationFrame = () => 1;
       window.cancelAnimationFrame = () => {};
@@ -74,6 +78,7 @@ with sync_playwright() as p:
     source = source.replace('return { boot,', """return { test: {
       setup() {settings = {speed:'gentle'}; currentPack = {id:'test'}; wordList = [{word:'apple'},{word:'caught'},{word:'taught'}];},
       limitSetup(count, live, reviewing) {
+        sessionFinished = false; sessionSaved = false;
         practiceQueue = null; running = true; isSpelling = reviewing; _spawning = false;
         sessionResults = Array.from({length: count}, (_, i) => ({word:'apple',success:i % 2 === 0,errors:0}));
         fallingItems = Array.from({length: live}, () => ({word:{word:'apple'},missed:false,y:0,speed:0}));

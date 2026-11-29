@@ -1,12 +1,13 @@
 """Focused movement tests using installed Edge: python tests/test_gentle_mode.py."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from browser_support import launch_browser
 
 root = Path(__file__).resolve().parents[1]
 source = (root / 'js/game.js').read_text(encoding='utf-8')
 source = source.replace('return { boot,', """return { test: {
   setup(speed) {
-    settings = {speed, ttsEnabled: true}; running = true; lastTimestamp = 0;
+    settings = {speed, ttsEnabled: true}; sessionFinished = false; running = true; lastTimestamp = 0;
     fallingItems = []; activeItem = null; nextPrefetched = null; nextWordDelay = 0; spawnTimer = 0;
   },
   spawn: _spawnWord, tick: _loop, wrong: _onWrongKey, finish: _onWordSuccess,
@@ -17,7 +18,7 @@ source = source.replace('return { boot,', """return { test: {
 }, boot,""")
 source = source.replace("window.addEventListener('DOMContentLoaded', () => Game.boot());", '')
 with sync_playwright() as p:
-    browser = p.chromium.launch(channel='msedge', headless=True)
+    browser = launch_browser(p, headless=True)
     page = browser.new_page()
     page.evaluate("""() => {
       window.requestAnimationFrame = () => 1;

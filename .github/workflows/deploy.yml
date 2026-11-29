@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+  pull_request:
+  workflow_dispatch:
 
 jobs:
   deploy:
@@ -15,11 +17,69 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            games/polished-arcade-shooter/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix games/polished-arcade-shooter --ignore-scripts
+
+      - name: Check game, session controller and release packaging
+        run: |
+          npm --prefix games/polished-arcade-shooter run typecheck
+          npm --prefix games/polished-arcade-shooter run lint
+          npm --prefix games/polished-arcade-shooter run test:run
+          npm run test:adventure
+          npm run test:build
+
+      - name: Build public release
+        env:
+          WORDDROP_AUDIO_ARCHIVE_URL: ${{ secrets.WORDDROP_AUDIO_ARCHIVE_URL }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            npm run build -- --allow-missing-audio
+          else
+            npm run build
+          fi
+
+      # Python is used only for the Playwright browser tests, not for building.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install browser check dependencies
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Verify assembled adventure
+        env:
+          WORDDROP_TEST_ROOT: generated/site
+          WORDDROP_BROWSER_CHANNEL: chromium
+        run: |
+          python tests/test_gentle_mode.py
+          python tests/test_round_preview.py
+          python tests/test_summary.py
+          python tests/test_settings_resume.py
+          python tests/test_adventure.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worddrop-site-${{ github.sha }}
+          path: generated/site
+
       - name: Deploy to Cloudflare Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: cloudflare/pages-action@v1
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           projectName: worddrop
-          directory: .
+          directory: generated/site
           productionBranch: main

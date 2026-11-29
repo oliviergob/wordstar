@@ -99,3 +99,21 @@ service worker is registered by the app or that the whole app works offline.
 
 Keep pull requests focused and describe changes and relevant checks. Existing
 uncommitted user edits should not be replaced as part of unrelated work.
+
+## Local profile storage
+
+Use `users/profiles.example.yaml` as the checked-in schema for local profiles.
+Personal `users/profiles.yaml` and `users/<id>/` backups must stay Git-ignored.
+The app namespaces localStorage by stable user ID. Keep profile selection separate
+from a future authentication provider: a Cognito identity can later map to this ID.
+Never automatically assign the old shared browser records to a child.
+
+To check selection, year filtering, storage isolation, backup round trips, folder
+export and detailed session history in an isolated browser context:
+
+```powershell
+.\.venv\Scripts\python.exe tests/test_users.py
+```
+
+This test uses the local Maurice/Milosz profiles and requires the dependencies
+from the audio pipeline plus Playwright and installed Microsoft Edge.

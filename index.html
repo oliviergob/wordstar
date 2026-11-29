@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#1a1a2e">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,18 +15,43 @@
   <!-- ═══════════════════════════════════════════
        SCREEN: Drop — Word Pack Selection
   ═══════════════════════════════════════════ -->
-  <div id="screen-start" class="screen active">
+  <section id="screen-users" class="screen active" aria-labelledby="users-title">
     <div class="start-inner">
-      <div class="sub-header">
-        <h2>Drop · Choose a pack</h2>
+      <h1 id="users-title">Who is playing?</h1>
+      <p>Choose your name to see your word packs and progress.</p>
+      <div id="user-list" class="user-list"></div>
+      <p id="user-load-error" role="alert"></p><button id="retry-start" class="btn btn-ghost" hidden>Try again</button>
+    </div>
+  </section>
+  <div id="screen-start" class="screen">
+    <div class="start-inner">
+      <header class="sub-header"><h2 id="current-user"></h2><button id="btn-switch-user" class="btn btn-ghost">Switch player</button></header>
+      <section class="activity-card">
+        <h3 id="activity-name"></h3>
+        <p id="activity-examples" class="activity-examples"></p>
+        <p id="activity-curriculum" class="activity-curriculum"></p>
+        <button id="start-practice" class="btn btn-primary">Practise my words</button>
+        <button id="start-flight" class="btn btn-ghost">Fly my ship <small>Fly, then spell to recharge</small></button>
+        <p id="pack-error" role="alert"></p>
+      </section>
+      <p id="return-note" hidden></p>
+      <details id="choose-pack"><summary>Choose a spelling list</summary><div id="pack-list" class="pack-list"></div></details>
+      <details id="my-words"><summary>My words</summary><div id="my-word-list"></div></details>
+      <details id="adult-home"><summary>Grown-ups</summary>
+      <div class="user-year-controls">
+        <label for="user-year">Year group</label>
+        <select id="user-year">
+          <option value="">Choose a year group</option>
+          <option value="1">Year 1</option><option value="2">Year 2</option>
+          <option value="3">Year 3</option><option value="4">Year 4</option>
+          <option value="5">Year 5</option><option value="6">Year 6</option>
+        </select>
+        <label><input id="show-other-years" type="checkbox"> Other year groups</label>
       </div>
 
-      <div class="start-actions">
-        <button id="btn-open-settings" class="btn btn-ghost">⚙ Settings</button>
-        <button id="btn-open-records" class="btn btn-ghost">📊 Records</button>
-      </div>
-
-      <div id="pack-list" class="pack-list"></div>
+        <div class="start-actions"><button id="btn-open-settings" class="btn btn-ghost">Settings</button>
+        <button id="btn-open-records" class="btn btn-ghost">Learning progress</button></div>
+      </details>
     </div>
   </div>
 
@@ -40,17 +65,39 @@
       <p>Listen and look at each spelling before you play.</p>
       <p id="preview-progress" class="preview-progress" aria-live="polite"></p>
       <div id="preview-word" class="preview-word" role="img" aria-label=""></div>
+      <p id="preview-sentence"></p>
       <div class="preview-actions">
-        <button id="btn-preview-next" class="btn btn-ghost">Skip word</button>
-        <button id="btn-preview-all" class="btn btn-primary">Skip all &amp; play</button>
+        <button id="preview-replay" class="btn btn-ghost">Hear again</button>
+        <button id="btn-preview-next" class="btn btn-ghost">Next word</button>
+        <button id="btn-preview-all" class="btn btn-primary">Start spelling</button>
       </div>
     </div>
   </section>
 
-  <div id="screen-game" class="screen">
-    <div class="canvas-wrapper">
-      <canvas id="game-canvas" width="750" height="1334"></canvas>
+  <aside id="adventure-hud" hidden>
+    <span id="adventure-player"></span>
+    <label id="adventure-label" for="adventure-energy">Charge your ship</label>
+    <span id="charge-steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><progress id="adventure-energy" max="100" value="0"></progress>
+    <div><button id="btn-adventure-pause" class="btn btn-ghost">Pause</button>
+      </div>
+  </aside>
+  <section id="screen-arcade" class="screen" aria-label="Space Shooter">
+    <div id="arcade-container"></div>
+    <div id="arcade-message">
+      <p id="arcade-status" role="status" aria-live="polite"></p>
+      <div class="steer-demo" aria-hidden="true">← 🚀 →</div>
+      <p class="arcade-help">Move with arrow keys or drag your finger. Your ship fires automatically.</p>
+      <button id="btn-adventure-launch" class="btn btn-primary" hidden>Launch my ship</button>
+      <button hidden id="btn-adventure-exit" class="btn btn-ghost">Finish for now</button>
+      <button id="btn-adventure-retry" class="btn btn-primary" hidden>Try the ship again</button>
     </div>
+  </section>
+  <div id="screen-game" class="screen">
+    <div id="spelling-tools"><button id="game-pause" class="btn btn-ghost">Pause</button><button id="falling-replay" class="btn btn-ghost">Hear again</button><button hidden id="review-next" class="btn btn-ghost">Move on</button></div>
+    <div class="canvas-wrapper">
+      <canvas id="game-canvas" width="750" height="1174"></canvas>
+    </div>
+    <div id="onscreen-keyboard" class="onscreen-keyboard" role="group" aria-label="Letter keys" hidden></div>
   </div>
 
   <!-- ═══════════════════════════════════════════
@@ -58,18 +105,22 @@
   ═══════════════════════════════════════════ -->
   <div id="screen-summary" class="screen">
     <div class="summary-inner">
-      <h2>Round complete</h2>
+      <h2 id="sum-title">Round complete</h2>
       <p id="sum-positive" class="summary-positive" aria-live="polite"></p>
+      <p id="sum-arcade" class="summary-note" hidden></p>
       <section class="summary-practice" aria-labelledby="sum-practice-title">
         <h3 id="sum-practice-title">Let's practise these</h3>
         <p id="sum-practice-note"></p>
         <div id="sum-practice-list"></div>
         <button id="btn-practise-words" class="btn btn-primary">Practise these words</button>
       </section>
-      <details class="summary-details" open>
-        <summary>All words this round</summary>
+      <div class="summary-actions">
+        <button id="btn-play-again" class="btn btn-ghost">Play again</button>
+        <button id="btn-back-home" class="btn btn-ghost">Finish for today</button>
+      </div>
+      <details class="summary-details">
+        <summary>See my round</summary>
         <div id="sum-word-list" class="sum-word-list"></div>
-      </details>
       <div class="summary-stats">
         <div class="stat"><span class="stat-value" id="sum-accuracy">0/0</span><span class="stat-label">Words completed</span></div>
         <div class="stat"><span class="stat-value" id="sum-words">0</span><span class="stat-label">Different words tried</span></div>
@@ -77,10 +128,7 @@
         <div class="stat"><span class="stat-value" id="sum-streak">0</span><span class="stat-label">Best Streak</span></div>
       </div>
       <p id="sum-completed-note" class="summary-note"></p>
-      <div class="summary-actions">
-        <button id="btn-play-again" class="btn btn-primary">Play Again</button>
-        <button id="btn-back-home" class="btn btn-ghost">Home</button>
-      </div>
+      </details>
     </div>
   </div>
 
@@ -90,21 +138,37 @@
   <div id="screen-records" class="screen">
     <div class="records-inner">
       <div class="records-header">
-        <h2>Learning Records</h2>
+        <h2 id="records-title">Your progress</h2>
         <button id="btn-records-back" class="btn btn-ghost">← Back</button>
       </div>
       <div class="records-summary">
-        <div class="stat"><span class="stat-value" id="rec-streak">0</span><span class="stat-label">Day Streak 🔥</span></div>
-        <div class="stat"><span class="stat-value" id="rec-total">0</span><span class="stat-label">Words Learned</span></div>
-        <div class="stat"><span class="stat-value" id="rec-sessions">0</span><span class="stat-label">Sessions</span></div>
+        <div class="stat"><span class="stat-value" id="rec-streak">0</span><span class="stat-label">Days in a row 🔥</span></div>
+        <div class="stat"><span class="stat-value" id="rec-total">0</span><span class="stat-label">Words completed at least once</span></div>
+        <div class="stat"><span class="stat-value" id="rec-sessions">0</span><span class="stat-label">Rounds played</span></div>
       </div>
-      <div id="rec-calendar" class="rec-calendar"></div>
-      <h3>Weak Words (most errors)</h3>
+      <div id="rec-progress-stats" class="progress-metrics"></div>
+      <p class="progress-help">Consistently correct means three clean attempts in a row. Improving means one or two. Recent clean attempts covers your last five saved rounds. Recent change compares those with the five before.</p>
+      <h3>Progress by spelling list</h3>
+      <div id="rec-pack-progress" class="rec-pack-progress"></div>
+      <h3 id="rec-calendar-title">Last five weeks</h3>
+      <div class="rec-calendar-head" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+      <div id="rec-calendar" class="rec-calendar" role="list" aria-labelledby="rec-calendar-title"></div>
+      <p class="rec-legend" aria-hidden="true"><span class="rec-day active"></span> Practised <span class="rec-day"></span> No practice <span class="rec-day today"></span> Today</p>
+      <h3>Words to revisit</h3>
       <div id="rec-weak-words" class="rec-weak-words"></div>
-      <div class="records-actions">
-        <button id="btn-export-data" class="btn btn-ghost">⬇ Export Data (JSON)</button>
-        <button id="btn-reset-data" class="btn btn-danger">Reset All Progress</button>
-      </div>
+      <section class="records-data" aria-labelledby="records-data-title">
+        <h3 id="records-data-title">Backup</h3>
+        <button id="btn-export-data" class="btn btn-ghost">Save a backup (.json)</button>
+        <button id="btn-export-legacy" class="btn btn-ghost" hidden>Export previous shared data</button>
+        <label class="import-backup">Restore from a backup (.json)
+          <input id="import-user-data" type="file" accept=".json,application/json">
+        </label>
+      </section>
+      <section class="records-danger" aria-labelledby="records-danger-title">
+        <h3 id="records-danger-title">Start again</h3>
+        <p>Deletes all saved spelling progress for this player on this device.</p>
+        <button id="btn-reset-data" class="btn btn-danger">Reset all progress</button>
+      </section>
     </div>
   </div>
 
@@ -115,59 +179,51 @@
     <div class="panel">
       <div class="panel-header">
         <h2>Settings</h2>
-        <button id="btn-settings-close" class="btn-icon">✕</button>
+        <button aria-label="Close settings" id="btn-settings-close" class="btn-icon">✕</button>
       </div>
 
       <div class="setting-group">
 
         <label class="setting-row">
-          <span>Show Virtual Keyboard</span>
+          <span>On-screen keyboard</span>
           <input type="checkbox" id="set-keyboard" class="toggle">
         </label>
       </div>
 
       <div class="setting-group">
         <label class="setting-row">
-          <span>Accent</span>
-<select id="set-accent" disabled title="Uses the voice in the generated MP3 recordings">
-            <option value="gb">Recorded voice (British English)</option>
-          </select>
-        </label>
-
-        <label class="setting-row">
-          <span>Voice On/Off</span>
+          <span>Read words aloud</span>
           <input type="checkbox" id="set-tts" class="toggle">
         </label>
 
         <label class="setting-row">
-          <span>Review Word on Miss</span>
+          <span>Show the word again after a miss</span>
           <input type="checkbox" id="set-spell-on-miss" class="toggle">
         </label>
 
-        <label class="setting-row">
-          <span>Playback Speed</span>
+        <div class="setting-row setting-slider">
+          <label for="set-tts-speed">Reading speed</label>
+          <span class="slider-scale"><span aria-hidden="true">Slower</span>
           <input type="range" id="set-tts-speed" min="0.5" max="1.5" step="0.1">
-        </label>
+          <span aria-hidden="true">Faster</span></span>
+        </div>
 
         <label class="setting-row">
-          <span>Sound Effects</span>
+          <span>Sound effects</span>
           <input type="checkbox" id="set-sfx" class="toggle">
         </label>
 
-        <label class="setting-row">
-          <span>Background Music</span>
-          <input type="checkbox" id="set-bgm" class="toggle">
-        </label>
-
-        <label class="setting-row">
-          <span>Volume</span>
+        <div class="setting-row setting-slider">
+          <label for="set-volume">Volume</label>
+          <span class="slider-scale"><span aria-hidden="true">Quiet</span>
           <input type="range" id="set-volume" min="0" max="1" step="0.05">
-        </label>
+          <span aria-hidden="true">Loud</span></span>
+        </div>
       </div>
 
       <div class="setting-group">
         <label class="setting-row">
-          <span>Speed</span>
+          <span>Falling speed</span>
           <select id="set-speed">
             <option value="gentle">Gentle (listen first, extra slow)</option>
             <option value="beginner">Beginner (slow)</option>
@@ -185,21 +241,37 @@
           </select>
         </label>
 
-        <label class="setting-row">
-          <span>Giphy API Key <small>(optional)</small></span>
+        </div><div id="adult-settings" class="setting-group"><label class="setting-row">
+          <span>Giphy API key <small>(optional)</small></span>
           <input type="text" id="set-giphy-key" placeholder="Paste your key here" class="text-input">
         </label>
-      </div>
-
-      <div class="setting-group">
         <label class="setting-row">
-          <span>Upload Custom Word Pack (.yaml)</span>
+          <span>Add a spelling list (.yaml)</span>
           <input type="file" id="set-upload-pack" accept=".yaml,.yml">
         </label>
+        <p id="upload-status" class="setting-status" role="status"></p>
         <div id="custom-pack-list" class="custom-pack-list"></div>
       </div>
     </div>
   </div>
+
+  <!-- ═══════════════════════════════════════════
+       DIALOG: in-app messages and confirmations
+  ═══════════════════════════════════════════ -->
+  <dialog id="app-dialog" class="app-dialog" aria-labelledby="app-dialog-title" aria-describedby="app-dialog-message">
+    <form method="dialog" class="panel panel-sm">
+      <h2 id="app-dialog-title"></h2>
+      <p id="app-dialog-message"></p>
+      <label id="app-dialog-confirm-label" class="app-dialog-confirm" hidden>
+        <span id="app-dialog-confirm-hint"></span>
+        <input id="app-dialog-input" type="text" class="text-input" autocomplete="off">
+      </label>
+      <div class="app-dialog-actions">
+        <button id="app-dialog-cancel" value="cancel" class="btn btn-ghost">Cancel</button>
+        <button id="app-dialog-ok" value="ok" class="btn btn-primary">OK</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- ═══════════════════════════════════════════
        OVERLAY: Pause Menu
@@ -207,8 +279,8 @@
   <div id="overlay-pause" class="overlay hidden">
     <div class="panel panel-sm">
       <h2>Paused</h2>
-      <button id="btn-resume" class="btn btn-primary">Resume</button>
-      <button id="btn-end-session" class="btn btn-ghost">End Session</button>
+      <button id="btn-resume" class="btn btn-primary">Keep playing</button>
+      <button id="btn-end-session" class="btn btn-ghost">Finish for now</button>
       <button id="btn-pause-settings" class="btn btn-ghost">⚙ Settings</button>
     </div>
   </div>
@@ -220,12 +292,14 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/howler/2.2.4/howler.min.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/records.js"></script>
+  <script src="js/profiles.js"></script>
   <script src="js/word-loader.js"></script>
   <script src="js/word-engine.js"></script>
   <script src="js/input.js"></script>
   <script src="js/renderer.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/round-preview.js"></script>
+  <script src="js/adventure.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

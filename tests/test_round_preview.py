@@ -2,13 +2,14 @@
 from pathlib import Path
 import re
 from playwright.sync_api import sync_playwright
+from browser_support import launch_browser
 
 root = Path(__file__).resolve().parents[1]
 html = (root / 'index.html').read_text(encoding='utf-8')
 html = re.sub(r'<script.*?</script>', '', html, flags=re.S)
 html = re.sub(r'<link[^>]+>', '', html)
 with sync_playwright() as p:
-    browser = p.chromium.launch(channel='msedge', headless=True)
+    browser = launch_browser(p, headless=True)
     page = browser.new_page(viewport={'width': 390, 'height': 844})
     page.set_content(html)
     page.add_style_tag(content=(root / 'css/style.css').read_text(encoding='utf-8'))
@@ -51,6 +52,8 @@ with sync_playwright() as p:
       window.finished = null;
       RoundPreview.start(words.slice(0, 1), 'Muted').then(value => finished = value);
     }""")
+    assert page.evaluate('finished') is None
+    page.locator('#btn-preview-all').click()
     page.wait_for_function('finished === true')
     page.evaluate("""() => {
       Audio.speakWord = word => new Promise(resolve => releaseAudio = resolve);

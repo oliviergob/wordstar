@@ -5,6 +5,7 @@
 .idea/
 .venv/
 __pycache__/
+node_modules/
 generated/
 .env
 .env.*
@@ -12,3 +13,7 @@ generated/
 
 # Generated Polly audio and cache manifests
 /words/audio/
+
+# Local learner profiles and exported learning data
+/users/*
+!/users/profiles.example.yaml
